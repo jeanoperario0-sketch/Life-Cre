@@ -1,0 +1,64 @@
+# Local development and test stack (ADR-0016: local Docker Compose).
+# Synthetic data only (NFR-PRV-008). Not a production definition.
+name: lifeos
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: lifeos
+      POSTGRES_USER: lifeos
+      POSTGRES_PASSWORD: lifeos-local-only
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lifeos -d lifeos"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  php:
+    build: ./infrastructure/docker/php
+    image: lifeos-php:dev
+    working_dir: /app
+    dns: [1.1.1.1, 8.8.8.8]
+    volumes:
+      - ./backend:/app
+      - ./docs:/docs:ro
+      - composer-cache:/tmp/cache
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: lifeos-php:dev
+    # server.php treats the working directory as the public root, as `artisan serve` does.
+    working_dir: /app/public
+    # Same router as `php artisan serve`, plus OPcache and 4 workers: the single-worker server
+    # answered one request at a time (~6 s each over the Windows bind mount), so pages that
+    # load several resources at once timed out in the real-stack Playwright run.
+    command: php -d opcache.enable_cli=1 -S 0.0.0.0:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/app
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      PHP_CLI_SERVER_WORKERS: 4
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: [serve]
+
+volumes:
+  db-data:
+  composer-cache:
+    name: lifeos-composer-cache
+    external: true

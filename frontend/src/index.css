@@ -1,0 +1,220 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource/atkinson-hyperlegible/400.css";
+@import "@fontsource/atkinson-hyperlegible/700.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+/*
+ * Life OS design tokens.
+ * Source of truth: docs/ux/03-design-system.md. Visual baseline: UX-D3 (prototype palette and type).
+ * Contrast ratios are listed in the design-system doc; change a value there first.
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* Typography */
+  --font-heading: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Semantic colors (shadcn contract) */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Life-area accents (decorative fills; text uses the *-text variants) */
+  --color-sun: var(--sun);
+  --color-lagoon: var(--lagoon);
+  --color-plum: var(--plum);
+  --color-night: var(--night);
+  --color-track: var(--track);
+
+  /* Radius scale */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Elevation */
+  --shadow-raised: var(--elevation-raised);
+  --shadow-overlay: var(--elevation-overlay);
+}
+
+:root {
+  /* Toasts sit above the phone bottom bar (min-h-14 + border + safe area); from sm up the rail is on the side. */
+  --toast-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  --radius: 0.875rem;
+
+  --background: #e6ece8;          /* fog */
+  --foreground: #1b2a25;          /* pine ink */
+  --card: #f7faf8;
+  --card-foreground: #1b2a25;
+  --popover: #f7faf8;
+  --popover-foreground: #1b2a25;
+  --primary: #1b2a25;
+  --primary-foreground: #f7faf8;
+  --secondary: #dce4df;
+  --secondary-foreground: #1b2a25;
+  --muted: #dce4df;
+  --muted-foreground: #55675f;    /* 5.0:1 on background */
+  --accent: #d5e2db;
+  --accent-foreground: #1b2a25;
+  --destructive: #a3402e;
+  --border: #cbd6d0;
+  --input: #718279;               /* ≥3:1 on card (WCAG 1.4.11) */
+  --ring: #a86a12;                /* marigold, deepened for ≥3:1 focus contrast */
+
+  --sun: #d9922a;
+  --lagoon: #2f7471;
+  --plum: #7b4f82;
+  --night: #3a4a6b;
+  --track: #dce4df;
+
+  --chart-1: #2f7471;
+  --chart-2: #d9922a;
+  --chart-3: #7b4f82;
+  --chart-4: #3a4a6b;
+  --chart-5: #55675f;
+
+  --sidebar: #e6ece8;
+  --sidebar-foreground: #1b2a25;
+  --sidebar-primary: #1b2a25;
+  --sidebar-primary-foreground: #f7faf8;
+  --sidebar-accent: #f7faf8;
+  --sidebar-accent-foreground: #1b2a25;
+  --sidebar-border: #cbd6d0;
+  --sidebar-ring: #a86a12;
+
+  --elevation-raised: 0 1px 0 rgb(27 42 37 / 0.04), 0 8px 24px -12px rgb(27 42 37 / 0.18);
+  --elevation-overlay: 0 2px 4px rgb(27 42 37 / 0.06), 0 20px 48px -16px rgb(27 42 37 / 0.32);
+
+  color-scheme: light;
+}
+
+.dark {
+  --background: #0f1714;
+  --foreground: #e4ece7;
+  --card: #17221e;
+  --card-foreground: #e4ece7;
+  --popover: #17221e;
+  --popover-foreground: #e4ece7;
+  --primary: #e4ece7;
+  --primary-foreground: #0f1714;
+  --secondary: #22302b;
+  --secondary-foreground: #e4ece7;
+  --muted: #22302b;
+  --muted-foreground: #98aaa2;
+  --accent: #22302b;
+  --accent-foreground: #e4ece7;
+  --destructive: #e07a63;
+  --border: #2a3833;
+  --input: #5c6f67;
+  --ring: #f0b456;
+
+  --sun: #f0b456;
+  --lagoon: #5db0aa;
+  --plum: #b68abc;
+  --night: #8193bd;
+  --track: #22302b;
+
+  --chart-1: #5db0aa;
+  --chart-2: #f0b456;
+  --chart-3: #b68abc;
+  --chart-4: #8193bd;
+  --chart-5: #98aaa2;
+
+  --sidebar: #0f1714;
+  --sidebar-foreground: #e4ece7;
+  --sidebar-primary: #e4ece7;
+  --sidebar-primary-foreground: #0f1714;
+  --sidebar-accent: #17221e;
+  --sidebar-accent-foreground: #e4ece7;
+  --sidebar-border: #2a3833;
+  --sidebar-ring: #f0b456;
+
+  --elevation-raised: 0 1px 0 rgb(0 0 0 / 0.2), 0 10px 30px -14px rgb(0 0 0 / 0.6);
+  --elevation-overlay: 0 2px 4px rgb(0 0 0 / 0.3), 0 24px 56px -16px rgb(0 0 0 / 0.7);
+
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.02em;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  /* One visible focus style for every interactive element (NFR-A11Y-002). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --toast-bottom: 1.5rem;
+  }
+}

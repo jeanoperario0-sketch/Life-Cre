@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Life OS — Today</title>
+<meta name="description" content="Life OS MVP prototype: one screen for your routines, habits, mood, journal, and money.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens ---------- */
+:root {
+  --bg: #E6ECE8;        /* fog sage */
+  --surface: #F7FAF8;
+  --ink: #1B2A25;       /* pine ink */
+  --muted: #55675F;
+  --line: #CBD6D0;
+  --sun: #D9922A;       /* marigold: "now" */
+  --lagoon: #2F7471;    /* routines / primary */
+  --plum: #7B4F82;      /* emotional care */
+  --night: #3A4A6B;     /* sleep */
+  --track: #DCE4DF;
+  --danger: #A3402E;
+  --radius: 18px;
+  --shadow: 0 1px 0 rgba(27,42,37,.04), 0 8px 24px -12px rgba(27,42,37,.18);
+  --f-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --f-body: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F1714; --surface: #17221E; --ink: #E4ECE7; --muted: #98AAA2;
+    --line: #2A3833; --sun: #F0B456; --lagoon: #5DB0AA; --plum: #B68ABC;
+    --night: #8193BD; --track: #22302B; --danger: #E07A63;
+    --shadow: 0 1px 0 rgba(0,0,0,.2), 0 10px 30px -14px rgba(0,0,0,.6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F1714; --surface: #17221E; --ink: #E4ECE7; --muted: #98AAA2;
+  --line: #2A3833; --sun: #F0B456; --lagoon: #5DB0AA; --plum: #B68ABC;
+  --night: #8193BD; --track: #22302B; --danger: #E07A63;
+  --shadow: 0 1px 0 rgba(0,0,0,.2), 0 10px 30px -14px rgba(0,0,0,.6);
+  color-scheme: dark;
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; border-radius: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mono { font-family: var(--f-mono); font-feature-settings: "tnum"; }
+
+/* ---------- Shell ---------- */
+.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.rail {
+  position: sticky; top: 0; height: 100vh;
+  padding: 28px 18px; display: flex; flex-direction: column; gap: 28px;
+  border-right: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--f-display); font-weight: 800; font-size: 20px; letter-spacing: -.02em; padding: 0 10px; }
+.brand svg { width: 28px; height: 28px; }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav button {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 10px 12px; border: 0; border-radius: 12px; background: none;
+  text-align: left; cursor: pointer; color: var(--muted); font-size: 15px;
+}
+.nav button svg { width: 20px; height: 20px; flex: none; }
+.nav button:hover { background: var(--surface); color: var(--ink); }
+.nav button[aria-current="page"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+.rail-foot { margin-top: auto; font-size: 13px; color: var(--muted); padding: 0 10px; display: grid; gap: 10px; }
+.linklike { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 13px; text-align: left; }
+.linklike:hover { color: var(--ink); }
+
+main { padding: 32px clamp(16px, 4vw, 48px) 64px; max-width: 1240px; width: 100%; }
+
+/* ---------- Header ---------- */
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+.eyebrow { font-family: var(--f-mono); font-size: 13px; color: var(--muted); letter-spacing: .02em; }
+h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(32px, 4.4vw, 52px); line-height: 1; letter-spacing: -.035em; margin: 6px 0 0; font-variation-settings: "opsz" 96; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 19px; letter-spacing: -.01em; margin: 0; }
+.theme-toggle { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 8px 14px; cursor: pointer; font-size: 14px; color: var(--muted); }
+.theme-toggle:hover { color: var(--ink); }
+
+/* ---------- Grid & cards ---------- */
+.grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; }
+.card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; min-width: 0; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+.card-head .meta { font-family: var(--f-mono); font-size: 13px; color: var(--muted); }
+.span-7 { grid-column: span 7; }
+.span-5 { grid-column: span 5; }
+
+/* ---------- Dial (signature) ---------- */
+.dial-card { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 20px; align-items: center; }
+.dial-wrap { position: relative; aspect-ratio: 1; max-width: 440px; width: 100%; margin: 0 auto; }
+.dial-wrap svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.dial-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.score { font-family: var(--f-display); font-weight: 800; font-size: clamp(56px, 9vw, 84px); line-height: .9; letter-spacing: -.05em; font-variation-settings: "opsz" 96; }
+.score-label { font-family: var(--f-mono); font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; margin-top: 6px; }
+.now-label { font-size: 14px; margin-top: 10px; color: var(--ink); max-width: 16ch; margin-inline: auto; }
+.tick-label { font-family: var(--f-mono); font-size: 11px; fill: var(--muted); }
+.seg { fill: none; stroke-linecap: round; transition: opacity .4s ease; }
+.seg.draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.1s cubic-bezier(.2,.7,.2,1) forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.hand { transform-origin: 200px 200px; transition: transform 1.4s cubic-bezier(.2,.7,.2,1); }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
+.legend li { display: flex; align-items: center; gap: 10px; }
+.swatch { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.legend .hint { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.4; }
+
+/* ---------- Next up ---------- */
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; }
+.timeline li { display: grid; grid-template-columns: 58px 10px 1fr; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.timeline li:first-child { border-top: 0; }
+.timeline .t { font-family: var(--f-mono); font-size: 13px; color: var(--muted); padding-top: 2px; }
+.timeline .bar { width: 4px; height: 100%; min-height: 22px; border-radius: 4px; justify-self: center; }
+.timeline .what { font-weight: 700; }
+.timeline .sub { font-size: 13px; color: var(--muted); }
+.timeline li.current .t { color: var(--sun); font-weight: 500; }
+.pill { display: inline-block; font-family: var(--f-mono); font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--sun); color: #1B2A25; margin-left: 6px; vertical-align: 2px; }
+
+/* ---------- Habits ---------- */
+.habits { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+.habit {
+  display: grid; grid-template-columns: 26px 1fr auto; gap: 12px; align-items: center;
+  padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: transparent;
+  cursor: pointer; text-align: left; transition: background .2s, border-color .2s;
+}
+.habit:hover { border-color: var(--lagoon); }
+.habit .box { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--line); display: grid; place-items: center; transition: background .2s, border-color .2s; }
+.habit .box svg { width: 16px; height: 16px; opacity: 0; transform: scale(.6); transition: opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); }
+.habit[aria-pressed="true"] { background: color-mix(in srgb, var(--hc) 10%, transparent); border-color: color-mix(in srgb, var(--hc) 45%, transparent); }
+.habit[aria-pressed="true"] .box { background: var(--hc); border-color: var(--hc); color: var(--surface); }
+.habit[aria-pressed="true"] .box svg { opacity: 1; transform: none; }
+.habit .name { font-weight: 700; font-size: 15px; line-height: 1.25; }
+.habit .area { font-size: 12px; color: var(--muted); }
+.habit .when { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+
+/* ---------- Mood & water ---------- */
+.stack { display: grid; gap: 18px; }
+.moods { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.mood {
+  border: 1px solid var(--line); background: transparent; border-radius: 14px;
+  padding: 10px 4px 8px; cursor: pointer; display: grid; justify-items: center; gap: 4px; font-size: 12px; color: var(--muted);
+}
+.mood svg { width: 30px; height: 30px; color: var(--plum); }
+.mood:hover { border-color: var(--plum); }
+.mood[aria-checked="true"] { background: var(--plum); border-color: var(--plum); color: var(--surface); }
+.mood[aria-checked="true"] svg { color: var(--surface); }
+.water { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.glasses { display: flex; gap: 6px; flex-wrap: wrap; }
+.glass { width: 18px; height: 26px; border: 2px solid var(--lagoon); border-top-width: 1px; border-radius: 3px 3px 6px 6px; position: relative; overflow: hidden; }
+.glass.full::after { content: ""; position: absolute; inset: 30% 0 0; background: var(--lagoon); }
+.btn {
+  border: 0; border-radius: 12px; padding: 10px 16px; cursor: pointer; font-weight: 700; font-size: 14px;
+  background: var(--ink); color: var(--surface);
+}
+.btn:hover { opacity: .88; }
+.btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.btn.ghost:hover { border-color: var(--ink); opacity: 1; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---------- Journal ---------- */
+.prompt { font-family: var(--f-display); font-size: 22px; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; margin: 0 0 12px; }
+textarea {
+  width: 100%; min-height: 96px; resize: vertical; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--bg); padding: 12px 14px; line-height: 1.5;
+}
+textarea:focus { outline: none; border-color: var(--plum); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.note { font-size: 13px; color: var(--muted); }
+.entries { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; }
+.entries li { border-left: 3px solid var(--plum); padding: 2px 0 2px 12px; font-size: 14px; }
+.entries .stamp { font-family: var(--f-mono); font-size: 12px; color: var(--muted); display: block; }
+
+/* ---------- Money ---------- */
+.budget-bar { height: 10px; background: var(--track); border-radius: 999px; overflow: hidden; margin: 6px 0 4px; }
+.budget-bar span { display: block; height: 100%; background: var(--lagoon); border-radius: 999px; transition: width .5s ease, background .3s; }
+.budget-bar.over span { background: var(--danger); }
+.money-top { display: flex; justify-content: space-between; align-items: baseline; }
+.money-top .big { font-family: var(--f-display); font-weight: 800; font-size: 34px; letter-spacing: -.03em; }
+.expenses { list-style: none; margin: 14px 0; padding: 0; }
+.expenses li { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.expense-form { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; }
+.expense-form input { border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; background: var(--bg); min-width: 0; }
+.expense-form input:focus { outline: none; border-color: var(--lagoon); }
+.error { color: var(--danger); font-size: 13px; margin-top: 6px; min-height: 1em; }
+
+/* ---------- Other views ---------- */
+.planned { max-width: 620px; padding: 40px 32px; }
+.planned .phase { font-family: var(--f-mono); color: var(--muted); font-size: 13px; }
+.planned h2 { font-size: 28px; margin: 8px 0 10px; letter-spacing: -.02em; }
+.planned ul { padding-left: 18px; color: var(--muted); }
+
+.disclaimer { margin-top: 28px; font-size: 13px; color: var(--muted); max-width: 70ch; }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0;
+  background: var(--ink); color: var(--surface); padding: 10px 18px; border-radius: 999px; font-size: 14px;
+  transition: opacity .25s, transform .25s; pointer-events: none; z-index: 20;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1080px) {
+  .span-7, .span-5 { grid-column: span 12; }
+}
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 1fr; }
+  .rail {
+    position: fixed; inset: auto 0 0 0; height: auto; top: auto; z-index: 10;
+    flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    border-right: 0; border-top: 1px solid var(--line); background: var(--bg);
+  }
+  .brand, .rail-foot { display: none; }
+  .nav { flex-direction: row; width: 100%; justify-content: space-between; }
+  .nav button { flex-direction: column; gap: 2px; font-size: 11px; padding: 6px 4px; justify-content: center; align-items: center; }
+  .nav button[aria-current="page"] { box-shadow: none; }
+  main { padding: 20px 16px 110px; }
+  .dial-card { grid-template-columns: 1fr; }
+  .legend { grid-template-columns: repeat(2, 1fr); }
+  .legend .hint { grid-column: 1 / -1; }
+  .habits { grid-template-columns: 1fr; }
+  .mobile-only { display: block !important; }
+  .toast { bottom: 90px; }
+}
+.mobile-only { display: none; }
+@media (max-width: 380px) {
+  .moods { gap: 4px; }
+  .mood { font-size: 11px; }
+  .expense-form { grid-template-columns: 1fr 80px; }
+  .expense-form .btn { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .seg.draw { stroke-dashoffset: 0; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail" aria-label="Main">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="var(--line)" stroke-width="4"/><path d="M16 4a12 12 0 0 1 11.6 15" fill="none" stroke="var(--lagoon)" stroke-width="4" stroke-linecap="round"/><path d="M16 16 L16 6" stroke="var(--sun)" stroke-width="3" stroke-linecap="round"/></svg>
+      Life OS
+    </div>
+    <div class="nav" id="nav"></div>
+    <div class="rail-foot">
+      <span>Prototype · demo data only</span>
+      <button class="linklike" id="reset" type="button">Reset demo data</button>
+    </div>
+  </nav>
+
+  <main id="main">
+    <header class="head">
+      <div>
+        <div class="eyebrow mono" id="dateline"></div>
+        <h1 id="greeting">Good day</h1>
+      </div>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch colour theme">Theme: auto</button>
+    </header>
+
+    <section id="view-today" aria-labelledby="greeting">
+      <div class="grid">
+        <!-- Dial -->
+        <section class="card span-7" aria-labelledby="dial-h">
+          <div class="card-head"><h2 id="dial-h">Your day</h2><span class="meta" id="clock"></span></div>
+          <div class="dial-card">
+            <div class="dial-wrap">
+              <svg viewBox="0 0 400 400" id="dial" role="img" aria-labelledby="dial-desc"><desc id="dial-desc">24-hour day dial</desc></svg>
+              <div class="dial-center">
+                <div class="score" id="score">0</div>
+                <div class="score-label">day score</div>
+                <div class="now-label" id="nowLabel"></div>
+              </div>
+            </div>
+            <ul class="legend" id="legend"></ul>
+          </div>
+        </section>
+
+        <!-- Next up -->
+        <section class="card span-5" aria-labelledby="next-h">
+          <div class="card-head"><h2 id="next-h">Coming up</h2><span class="meta">routine</span></div>
+          <ol class="timeline" id="timeline"></ol>
+        </section>
+
+        <!-- Habits -->
+        <section class="card span-7" aria-labelledby="habits-h">
+          <div class="card-head"><h2 id="habits-h">Habits</h2><span class="meta" id="habitCount"></span></div>
+          <div class="habits" id="habits"></div>
+        </section>
+
+        <!-- Mood + water -->
+        <div class="span-5 stack">
+          <section class="card" aria-labelledby="mood-h">
+            <div class="card-head"><h2 id="mood-h">How do you feel?</h2><span class="meta" id="moodMeta">not logged</span></div>
+            <div class="moods" role="radiogroup" aria-labelledby="mood-h" id="moods"></div>
+          </section>
+          <section class="card" aria-labelledby="water-h">
+            <div class="card-head"><h2 id="water-h">Water</h2><span class="meta" id="waterMeta"></span></div>
+            <div class="water">
+              <div class="glasses" id="glasses" aria-hidden="true"></div>
+              <button class="btn ghost" id="waterLess" type="button" aria-label="Remove a glass">−</button>
+              <button class="btn" id="waterMore" type="button">Add a glass</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Journal -->
+        <section class="card span-7" aria-labelledby="journal-h">
+          <div class="card-head"><h2 id="journal-h">Journal</h2><span class="meta">private to you</span></div>
+          <p class="prompt" id="prompt"></p>
+          <label for="journalText" class="sr-only">Journal entry</label>
+          <textarea id="journalText" placeholder="Two lines is enough."></textarea>
+          <div class="row">
+            <span class="note" id="journalNote">Entries stay on this device in the prototype.</span>
+            <button class="btn" id="journalSave" type="button" disabled>Save entry</button>
+          </div>
+          <ul class="entries" id="entries"></ul>
+        </section>
+
+        <!-- Money -->
+        <section class="card span-5" aria-labelledby="money-h">
+          <div class="card-head"><h2 id="money-h">Money today</h2><span class="meta" id="budgetMeta"></span></div>
+          <div class="money-top"><span class="big mono" id="spent"></span><span class="note" id="left"></span></div>
+          <div class="budget-bar" id="budgetBar"><span></span></div>
+          <ul class="expenses" id="expenses"></ul>
+          <form class="expense-form" id="expenseForm" novalidate>
+            <label class="sr-only" for="expName">What did you spend on?</label>
+            <input id="expName" placeholder="Lunch" autocomplete="off">
+            <label class="sr-only" for="expAmt">Amount</label>
+            <input id="expAmt" class="mono" placeholder="0.00" inputmode="decimal" autocomplete="off">
+            <button class="btn" type="submit">Add expense</button>
+          </form>
+          <div class="error" id="expError" role="alert"></div>
+        </section>
+      </div>
+      <p class="disclaimer">Life OS is a personal tracking and planning tool. It does not diagnose or treat any condition and is not a substitute for professional medical or mental-health care.</p>
+      <p class="mobile-only disclaimer"><button class="linklike" id="resetMobile" type="button">Reset demo data</button></p>
+    </section>
+
+    <section id="view-other" hidden>
+      <div class="card planned" id="planned"></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+  const CURRENCY = "$";
+  const DAILY_BUDGET = 60;
+  const STORE_KEY = "lifeos-demo-v1";
+
+  /* ---------- Icons (Lucide-style strokes) ---------- */
+  const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    today: I('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+    care: I('<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/>'),
+    plan: I('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/>'),
+    journal: I('<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>'),
+    money: I('<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>'),
+    insights: I('<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>'),
+    check: I('<path d="M20 6 9 17l-5-5"/>'),
+  };
+  const face = (mouth, eyes = '<path d="M9 9h.01M15 9h.01"/>') => I(`<circle cx="12" cy="12" r="10"/>${eyes}${mouth}`);
+  const MOODS = [
+    { id: 1, label: "Low",   svg: face('<path d="M16 16s-1.5-2-4-2-4 2-4 2"/>') },
+    { id: 2, label: "Meh",   svg: face('<path d="M8 15h8"/>') },
+    { id: 3, label: "Okay",  svg: face('<path d="M8 14.5s1.5 1 4 1 4-1 4-1"/>') },
+    { id: 4, label: "Good",  svg: face('<path d="M8 14s1.5 2 4 2 4-2 4-2"/>') },
+    { id: 5, label: "Great", svg: face('<path d="M7.5 13.5s1.5 3 4.5 3 4.5-3 4.5-3"/>', '<path d="M8 9.5c.5-1 1.5-1 2 0M14 9.5c.5-1 1.5-1 2 0"/>') },
+  ];
+
+  /* ---------- Schedule (hours, 24h; end may exceed 24) ---------- */
+  const BLOCKS = [
+    { id: "sleep",   name: "Sleep",            start: 23,   end: 31,   color: "--night",  area: "Physical care", habit: null },
+    { id: "morning", name: "Morning stretch",  start: 7,    end: 7.75, color: "--lagoon", area: "Exercise",      habit: "stretch" },
+    { id: "focus1",  name: "Deep work",        start: 9,    end: 12,   color: "--ink",    area: "Planner",       habit: null },
+    { id: "walk",    name: "Midday walk",      start: 12.5, end: 13.25, color: "--lagoon", area: "Exercise",     habit: "walk" },
+    { id: "focus2",  name: "Deep work",        start: 14,   end: 17,   color: "--ink",    area: "Planner",       habit: null },
+    { id: "read",    name: "Read 20 pages",    start: 19,   end: 19.75, color: "--sun",   area: "Learning",      habit: "read" },
+    { id: "skin",    name: "Skincare routine", start: 21.5, end: 22,   color: "--plum",   area: "Self-care",     habit: "skin" },
+    { id: "unplug",  name: "Phone away",       start: 22.25, end: 23,  color: "--plum",   area: "Wind-down",     habit: "unplug" },
+  ];
+  const HABITS = [
+    { id: "stretch", name: "Morning stretch",  area: "Exercise",  at: 7,    color: "--lagoon" },
+    { id: "vitamin", name: "Take vitamins",    area: "Health",    at: 8,    color: "--lagoon" },
+    { id: "walk",    name: "Midday walk",      area: "Exercise",  at: 12.5, color: "--lagoon" },
+    { id: "read",    name: "Read 20 pages",    area: "Learning",  at: 19,   color: "--sun" },
+    { id: "skin",    name: "Skincare routine", area: "Self-care", at: 21.5, color: "--plum" },
+    { id: "unplug",  name: "Phone away by 22:15", area: "Wind-down", at: 22.25, color: "--plum" },
+  ];
+  const PROMPTS = [
+    "What gave you energy today?",
+    "What is one thing you handled well?",
+    "What would make tomorrow a little easier?",
+    "Who are you grateful for today, and why?",
+    "What drained you, and what can you drop?",
+    "What did you learn about yourself this week?",
+    "Where did you feel calm today?",
+  ];
+
+  /* ---------- State ---------- */
+  const seed = () => ({
+    day: todayKey(),
+    habits: { stretch: "07:12", vitamin: "08:05" },
+    mood: null,
+    water: 3,
+    journal: [],
+    expenses: [ { name: "Coffee", amount: 4.5, at: "08:20" }, { name: "Groceries", amount: 23.8, at: "11:05" } ],
+    theme: "auto",
+  });
+  function todayKey() { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return seed();
+      const s = JSON.parse(raw);
+      if (s.day !== todayKey()) return { ...seed(), theme: s.theme || "auto" };
+      return { ...seed(), ...s };
+    } catch { return seed(); }
+  }
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* storage unavailable: demo still works in memory */ } }
+  let state = load();
+
+  /* ---------- Helpers ---------- */
+  const $ = (id) => document.getElementById(id);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const pad = (n) => String(n).padStart(2, "0");
+  const nowHours = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+  const fmtH = (h) => { h = ((h % 24) + 24) % 24; return `${pad(Math.floor(h))}:${pad(Math.round((h % 1) * 60))}`; };
+  const hhmm = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const money = (n) => `${CURRENCY}${n.toFixed(2)}`;
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let toastTimer;
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800); }
+
+  /* ---------- Navigation ---------- */
+  const VIEWS = [
+    { id: "today",    label: "Today",     icon: ICON.today },
+    { id: "care",     label: "Self-care", icon: ICON.care,     phase: "Phase 05", title: "Self-care", items: ["Skincare, hygiene, nutrition, water", "Exercise, sleep, and health records", "Mood tracking, gratitude, and well-being activities"] },
+    { id: "plan",     label: "Plan",      icon: ICON.plan,     phase: "Phase 06", title: "Planning", items: ["Habit tracker with streaks", "Goals broken into steps", "Tasks, daily planner, calendar, and routines"] },
+    { id: "journal",  label: "Journal",   icon: ICON.journal,  phase: "Phase 07", title: "Journal and growth", items: ["Daily journal and notes", "Skills and courses", "Personal library"] },
+    { id: "money",    label: "Money",     icon: ICON.money,    phase: "Phase 08", title: "Finance", items: ["Income and expenses", "Monthly budgets", "Savings goals"] },
+    { id: "insights", label: "Insights",  icon: ICON.insights, phase: "Phase 09", title: "Insights", items: ["Weekly and monthly reports", "Patterns across sleep, mood, habits, and spend", "Optional AI weekly review (Phase 10)"] },
+  ];
+  let view = "today";
+  function renderNav() {
+    $("nav").innerHTML = VIEWS.map((v) => `<button type="button" data-view="${v.id}" ${v.id === view ? 'aria-current="page"' : ""}>${v.icon}<span>${v.label}</span></button>`).join("");
+  }
+  $("nav").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-view]"); if (!b) return;
+    view = b.dataset.view; renderNav();
+    const v = VIEWS.find((x) => x.id === view);
+    $("view-today").hidden = view !== "today";
+    $("view-other").hidden = view === "today";
+    $("greeting").textContent = view === "today" ? greeting() : v.title;
+    if (view !== "today") {
+      $("planned").innerHTML = `<div class="phase">${v.phase} on the roadmap</div><h2>${v.title}</h2><p>This area opens in a later release. It will include:</p><ul>${v.items.map((i) => `<li>${i}</li>`).join("")}</ul><button class="btn" type="button" id="backToday">Back to Today</button>`;
+      $("backToday").addEventListener("click", () => $("nav").querySelector('[data-view="today"]').click());
+    }
+    window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+  });
+
+  /* ---------- Header ---------- */
+  function greeting() { const h = new Date().getHours(); return h < 5 ? "Still up?" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
+  function renderHeader() {
+    const d = new Date();
+    $("dateline").textContent = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    if (view === "today") $("greeting").textContent = greeting();
+    $("clock").textContent = hhmm();
+  }
+
+  /* ---------- Dial ---------- */
+  const C = 200, R = 150, RW = 18, RO = 176;
+  const pt = (h, r) => { const a = (h / 24) * Math.PI * 2 - Math.PI / 2; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
+  function arc(h1, h2, r) {
+    const [x1, y1] = pt(h1, r), [x2, y2] = pt(h2, r);
+    const large = h2 - h1 > 12 ? 1 : 0;
+    return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+  }
+  function blockDone(b, nowH) {
+    if (b.habit) return !!state.habits[b.habit];
+    // Non-habit blocks count as done once their time has passed.
+    const end = b.end > 24 ? b.end - 24 : b.end;
+    return b.id === "sleep" ? nowH >= end : nowH >= b.end;
+  }
+  let firstDraw = true;
+  function renderDial() {
+    const nowH = nowHours();
+    const svg = $("dial");
+    let out = `<desc id="dial-desc">${dialDesc(nowH)}</desc>`;
+    out += `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="var(--track)" stroke-width="${RW}"/>`;
+    for (let h = 0; h < 24; h++) {
+      const major = h % 6 === 0;
+      const [x1, y1] = pt(h, RO - (major ? 8 : 4)), [x2, y2] = pt(h, RO);
+      out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--line)" stroke-width="${major ? 2 : 1}"/>`;
+      if (major) { const [lx, ly] = pt(h, RO + 14); out += `<text class="tick-label" x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle">${pad(h)}</text>`; }
+    }
+    BLOCKS.forEach((b, i) => {
+      const done = blockDone(b, nowH);
+      const gap = 0.12;
+      out += `<path class="seg${firstDraw && !reduceMotion ? " draw" : ""}" pathLength="1" d="${arc(b.start + gap, b.end - gap, R)}" stroke="var(${b.color})" stroke-width="${RW}" opacity="${done ? 1 : 0.32}" style="animation-delay:${i * 90}ms"><title>${b.name} · ${fmtH(b.start)}–${fmtH(b.end)}${done ? " · done" : ""}</title></path>`;
+    });
+    HABITS.forEach((h) => {
+      const t = state.habits[h.id]; if (!t) return;
+      const [hh, mm] = t.split(":").map(Number);
+      const [x, y] = pt(hh + mm / 60, R - 26);
+      out += `<circle cx="${x}" cy="${y}" r="4.5" fill="var(${h.color})"><title>${h.name} at ${t}</title></circle>`;
+    });
+    const [hx, hy] = pt(0, R + 14);
+    out += `<g class="hand" id="hand"><line x1="${C}" y1="${C - 122}" x2="${hx}" y2="${hy}" stroke="var(--sun)" stroke-width="3" stroke-linecap="round"/><circle cx="${hx}" cy="${hy}" r="7" fill="var(--sun)" stroke="var(--surface)" stroke-width="3"/></g>`;
+    svg.innerHTML = out;
+    const deg = (nowH / 24) * 360;
+    const hand = $("hand");
+    if (firstDraw && !reduceMotion) { hand.style.transform = "rotate(0deg)"; requestAnimationFrame(() => requestAnimationFrame(() => { hand.style.transform = `rotate(${deg}deg)`; })); }
+    else { hand.style.transition = "none"; hand.style.transform = `rotate(${deg}deg)`; }
+    firstDraw = false;
+
+    const cur = currentBlock(nowH);
+    $("nowLabel").innerHTML = cur ? `${esc(cur.name)} until <span class="mono">${fmtH(cur.end)}</span>` : `Free time · <span class="mono">${hhmm()}</span>`;
+  }
+  function currentBlock(nowH) {
+    return BLOCKS.find((b) => (nowH >= b.start && nowH < b.end) || (b.end > 24 && nowH < b.end - 24));
+  }
+  function dialDesc(nowH) {
+    const done = BLOCKS.filter((b) => blockDone(b, nowH)).length;
+    return `24-hour day dial. Time now ${hhmm()}. ${done} of ${BLOCKS.length} routine blocks done. Day score ${score()}.`;
+  }
+  function renderLegend() {
+    $("legend").innerHTML = [
+      ["--night", "Sleep"], ["--lagoon", "Movement"], ["--ink", "Focus"], ["--sun", "Learning"], ["--plum", "Wind-down"],
+    ].map(([c, l]) => `<li><span class="swatch" style="background:var(${c})"></span>${l}</li>`).join("")
+      + `<li class="hint">Solid blocks are done. The gold hand marks now.</li>`;
+  }
+
+  /* ---------- Timeline ---------- */
+  function renderTimeline() {
+    const nowH = nowHours();
+    const items = BLOCKS.filter((b) => b.id !== "sleep").map((b) => ({ ...b }))
+      .concat([{ id: "sleep", name: "Sleep", start: 23, end: 31, color: "--night", area: "Lights out" }]);
+    const cur = currentBlock(nowH);
+    let upcoming = items.filter((b) => b.end > nowH || b === cur || (cur && cur.id === b.id));
+    if (!upcoming.length) upcoming = items;
+    $("timeline").innerHTML = upcoming.slice(0, 5).map((b) => {
+      const isCur = cur && cur.id === b.id;
+      const done = blockDone(b, nowH);
+      return `<li class="${isCur ? "current" : ""}"><span class="t">${fmtH(b.start)}</span><span class="bar" style="background:var(${b.color});opacity:${done ? 1 : .45}"></span><span><span class="what">${esc(b.name)}</span>${isCur ? '<span class="pill">now</span>' : ""}<br><span class="sub">${esc(b.area)} · until ${fmtH(b.end)}${done && b.habit ? " · done" : ""}</span></span></li>`;
+    }).join("");
+  }
+
+  /* ---------- Habits ---------- */
+  function renderHabits() {
+    $("habits").innerHTML = HABITS.map((h) => {
+      const t = state.habits[h.id];
+      return `<button type="button" class="habit" data-habit="${h.id}" aria-pressed="${!!t}" style="--hc:var(${h.color})"><span class="box">${ICON.check}</span><span><span class="name">${esc(h.name)}</span><br><span class="area">${esc(h.area)}</span></span><span class="when">${t ? t : fmtH(h.at)}</span></button>`;
+    }).join("");
+    const n = Object.keys(state.habits).length;
+    $("habitCount").textContent = `${n} of ${HABITS.length} done`;
+  }
+  $("habits").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-habit]"); if (!b) return;
+    const id = b.dataset.habit, h = HABITS.find((x) => x.id === id);
+    if (state.habits[id]) { delete state.habits[id]; toast(`${h.name} unchecked`); }
+    else { state.habits[id] = hhmm(); toast(`${h.name} done`); }
+    save(); renderAll(["habits", "dial", "timeline", "score"]);
+    const again = $("habits").querySelector(`[data-habit="${id}"]`); if (again) again.focus();
+  });
+
+  /* ---------- Mood ---------- */
+  function renderMood() {
+    $("moods").innerHTML = MOODS.map((m) => `<button type="button" class="mood" role="radio" aria-checked="${state.mood === m.id}" data-mood="${m.id}" tabindex="${(state.mood ?? 3) === m.id ? 0 : -1}">${m.svg}<span>${m.label}</span></button>`).join("");
+    const m = MOODS.find((x) => x.id === state.mood);
+    $("moodMeta").textContent = m ? `${m.label} · ${state.moodAt}` : "not logged";
+  }
+  function setMood(id) {
+    state.mood = id; state.moodAt = hhmm(); save();
+    toast(`Mood logged: ${MOODS.find((x) => x.id === id).label}`);
+    renderAll(["mood", "score"]);
+    $("moods").querySelector(`[data-mood="${id}"]`).focus();
+  }
+  $("moods").addEventListener("click", (e) => { const b = e.target.closest("[data-mood]"); if (b) setMood(+b.dataset.mood); });
+  $("moods").addEventListener("keydown", (e) => {
+    const b = e.target.closest("[data-mood]"); if (!b) return;
+    const cur = +b.dataset.mood;
+    if (["ArrowRight", "ArrowDown"].includes(e.key)) { e.preventDefault(); setMood(Math.min(5, cur + 1)); }
+    if (["ArrowLeft", "ArrowUp"].includes(e.key)) { e.preventDefault(); setMood(Math.max(1, cur - 1)); }
+  });
+
+  /* ---------- Water ---------- */
+  const WATER_GOAL = 8;
+  function renderWater() {
+    $("glasses").innerHTML = Array.from({ length: WATER_GOAL }, (_, i) => `<span class="glass${i < state.water ? " full" : ""}"></span>`).join("");
+    $("waterMeta").textContent = `${state.water} of ${WATER_GOAL} glasses`;
+    $("waterLess").disabled = state.water === 0;
+  }
+  $("waterMore").addEventListener("click", () => { state.water = Math.min(12, state.water + 1); save(); renderAll(["water", "score"]); toast(state.water >= WATER_GOAL ? "Water goal reached" : `Glass ${state.water} added`); });
+  $("waterLess").addEventListener("click", () => { state.water = Math.max(0, state.water - 1); save(); renderAll(["water", "score"]); });
+
+  /* ---------- Journal ---------- */
+  function renderJournal() {
+    const d = new Date();
+    $("prompt").textContent = PROMPTS[(d.getDate() + d.getMonth()) % PROMPTS.length];
+    $("entries").innerHTML = state.journal.slice().reverse().map((j) => `<li><span class="stamp">${j.at}</span>${esc(j.text)}</li>`).join("");
+  }
+  $("journalText").addEventListener("input", (e) => { $("journalSave").disabled = !e.target.value.trim(); });
+  $("journalSave").addEventListener("click", () => {
+    const text = $("journalText").value.trim(); if (!text) return;
+    state.journal.push({ text, at: hhmm() }); save();
+    $("journalText").value = ""; $("journalSave").disabled = true;
+    toast("Entry saved"); renderAll(["journal", "score"]);
+  });
+
+  /* ---------- Money ---------- */
+  function renderMoney() {
+    const spent = state.expenses.reduce((a, x) => a + x.amount, 0);
+    const left = DAILY_BUDGET - spent;
+    $("spent").textContent = money(spent);
+    $("left").textContent = left >= 0 ? `${money(left)} left` : `${money(-left)} over`;
+    $("budgetMeta").textContent = `budget ${money(DAILY_BUDGET)}`;
+    const bar = $("budgetBar");
+    bar.classList.toggle("over", left < 0);
+    bar.firstElementChild.style.width = `${Math.min(100, (spent / DAILY_BUDGET) * 100)}%`;
+    $("expenses").innerHTML = state.expenses.slice().reverse().slice(0, 4).map((x) => `<li><span>${esc(x.name)} <span class="note mono">${x.at}</span></span><span class="mono">${money(x.amount)}</span></li>`).join("");
+  }
+  $("expenseForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("expName").value.trim();
+    const amount = parseFloat($("expAmt").value.replace(",", "."));
+    if (!name) { $("expError").textContent = "Add what you spent on, for example “Lunch”."; $("expName").focus(); return; }
+    if (!isFinite(amount) || amount <= 0) { $("expError").textContent = "Enter an amount greater than 0, for example 12.50."; $("expAmt").focus(); return; }
+    $("expError").textContent = "";
+    state.expenses.push({ name, amount: Math.round(amount * 100) / 100, at: hhmm() }); save();
+    $("expName").value = ""; $("expAmt").value = "";
+    toast(`Expense added: ${money(amount)}`); renderAll(["money", "score"]);
+    $("expName").focus();
+  });
+
+  /* ---------- Score ---------- */
+  function score() {
+    const habits = Object.keys(state.habits).length / HABITS.length * 50;
+    const water = Math.min(state.water / WATER_GOAL, 1) * 20;
+    const mood = state.mood ? 10 : 0;
+    const journal = state.journal.length ? 10 : 0;
+    const spent = state.expenses.reduce((a, x) => a + x.amount, 0);
+    const budget = spent <= DAILY_BUDGET ? 10 : 0;
+    return Math.round(habits + water + mood + journal + budget);
+  }
+  let shownScore = 0;
+  function renderScore() {
+    const target = score(), el = $("score");
+    if (reduceMotion) { el.textContent = target; shownScore = target; return; }
+    const from = shownScore, t0 = performance.now(), dur = 700;
+    const step = (t) => { const p = Math.min(1, (t - t0) / dur); const v = Math.round(from + (target - from) * (1 - Math.pow(1 - p, 3))); el.textContent = v; if (p < 1) requestAnimationFrame(step); else shownScore = target; };
+    requestAnimationFrame(step);
+    $("dial-desc").textContent = dialDesc(nowHours());
+  }
+
+  /* ---------- Theme ---------- */
+  function applyTheme() {
+    const t = state.theme;
+    if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+    $("themeToggle").textContent = `Theme: ${t}`;
+  }
+  $("themeToggle").addEventListener("click", () => {
+    state.theme = { auto: "light", light: "dark", dark: "auto" }[state.theme] || "auto";
+    save(); applyTheme();
+  });
+
+  /* ---------- Reset ---------- */
+  function reset() { const theme = state.theme; state = { ...seed(), theme }; shownScore = 0; firstDraw = true; save(); renderAll(); toast("Demo data reset"); }
+  $("reset").addEventListener("click", reset);
+  $("resetMobile").addEventListener("click", reset);
+
+  /* ---------- Render ---------- */
+  const R_MAP = { header: renderHeader, dial: renderDial, timeline: renderTimeline, habits: renderHabits, mood: renderMood, water: renderWater, journal: renderJournal, money: renderMoney, score: renderScore };
+  function renderAll(parts) { (parts || Object.keys(R_MAP)).forEach((p) => R_MAP[p]()); }
+
+  applyTheme(); renderNav(); renderLegend(); renderAll();
+  setInterval(() => { renderHeader(); renderDial(); renderTimeline(); }, 60_000);
+})();
+</script>
+</body>
+</html>

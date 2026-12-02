@@ -1,0 +1,28 @@
+# Secrets and credentials: never commit. Production and staging secrets live in the
+# secret manager or CI environment secrets (docs/operations/secrets.md).
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.p8
+keystore.properties
+google-services.json
+GoogleService-Info.plist
+infrastructure/deployment/secrets/
+infrastructure/deployment/local/certs/
+
+# Database dumps and backups
+*.dump
+*.backup
+backups/
+
+# Tooling
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
