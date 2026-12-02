@@ -1,0 +1,71 @@
+# Local release rehearsal (Phase 14): the production images with local stand-ins for the managed services.
+# Synthetic data only (NFR-PRV-008). Started by scripts/release-rehearsal.sh; never used for staging or production.
+services:
+  api:
+    depends_on: &services
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      s3-init: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+  worker: { depends_on: *services }
+  worker-exports: { depends_on: *services }
+  worker-fallback: { depends_on: *services }
+  scheduler: { depends_on: *services }
+  migrate: { depends_on: *services }
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: lifeos
+      POSTGRES_USER: lifeos_app
+      POSTGRES_PASSWORD: ${LIFEOS_LOCAL_DB_PASSWORD:?run scripts/release-rehearsal.sh}
+    volumes:
+      - rehearsal-db:/var/lib/postgresql/data
+      - ./local/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lifeos_app -d lifeos"]
+      interval: 2s
+      retries: 30
+    networks: [app]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${LIFEOS_LOCAL_REDIS_PASSWORD:?run scripts/release-rehearsal.sh}", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 2s
+      retries: 30
+    environment:
+      REDIS_PASSWORD: ${LIFEOS_LOCAL_REDIS_PASSWORD}
+    networks: [app]
+
+  # S3-compatible stand-in for the object store (SeaweedFS, Apache-2.0).
+  s3:
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-ip=s3"]
+    volumes:
+      - rehearsal-s3:/data
+      - ./local/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status"]
+      interval: 3s
+      retries: 40
+    networks: [app]
+
+  s3-init:
+    image: chrislusf/seaweedfs:latest
+    depends_on:
+      s3: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "-c", "sleep 3 && echo 's3.bucket.create -name lifeos-private' | weed shell -master=s3:9333 >/dev/null 2>&1; echo bucket-ready"]
+    restart: "no"
+    networks: [app]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [app]
+
+volumes:
+  rehearsal-db: {}
+  rehearsal-s3: {}

@@ -1,0 +1,24 @@
+name: Smoke tests
+description: Read-only Playwright checks against a deployed environment (frontend/e2e-smoke). Writes no member data.
+inputs:
+  base-url: { required: true, description: Origin of the environment, e.g. https://staging.example.com }
+  email: { required: false, description: Synthetic smoke account (secret) }
+  password: { required: false, description: Synthetic smoke account password (secret) }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - shell: bash
+      working-directory: frontend
+      run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+    - shell: bash
+      working-directory: frontend
+      env:
+        SMOKE_BASE_URL: ${{ inputs.base-url }}
+        SMOKE_EMAIL: ${{ inputs.email }}
+        SMOKE_PASSWORD: ${{ inputs.password }}
+      run: npx playwright test -c playwright.smoke.config.ts

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Life OS app icon: the BrandMark (ring, lagoon arc, marigold "now" hand) on the dark page colour.
+       Colours are the dark-theme tokens in docs/ux/03-design-system.md. Full-bleed: platforms round the corners. -->
+  <rect width="32" height="32" fill="#0f1714"/>
+  <g transform="translate(16 16) scale(0.72) translate(-16 -16)">
+    <circle cx="16" cy="16" r="12" fill="none" stroke="#22302b" stroke-width="4"/>
+    <path d="M16 4a12 12 0 0 1 11.6 15" fill="none" stroke="#5db0aa" stroke-width="4" stroke-linecap="round"/>
+    <path d="M16 16 L16 6" stroke="#f0b456" stroke-width="3" stroke-linecap="round"/>
+  </g>
+</svg>

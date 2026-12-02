@@ -42,7 +42,7 @@
 | OQ-22 | Session lifetime and "remember me" | Yes | Phase 04 | Open |
 | OQ-23 | Adopt the prototype's daily score? Formula? | No | Before R2 planning | Open |
 | OQ-24 | Policy for inactive accounts | No | Before R1 release | Open |
-| OQ-25 | Minimum Android and iOS versions | No | Before R3 planning | Open |
+| OQ-25 | Minimum Android and iOS versions | No | Before R3 planning | Decided 2026-12-02 |
 | OQ-26 | Health platform, wearable, and calendar integrations | No | Before Later planning | Open |
 | OQ-27 | Confirm numeric parameters P-01 to P-40 | Yes | Phase 02 | Open |
 | OQ-28 | Final product name ("Life OS" vs folder name "Life-Care") | No | Before public launch | Open |
@@ -238,6 +238,7 @@
 - **Question:** Minimum supported Android and iOS versions and test devices?
 - **Context:** NFR-CMP-003, R3.
 - **Recommendation:** Decide at R3 planning based on Capacitor's supported range at that time.
+- **Decision (owner, 2026-12-02):** Capacitor 9 defaults: Android 8.0 (API 26) and iOS 16.0. Recorded in ADR-0015 item 8. Test devices: `docs/operations/mobile.md`.
 - **Blocks R1:** No.
 
 ### OQ-26 — Integrations

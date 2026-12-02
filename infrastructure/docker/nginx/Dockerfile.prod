@@ -1,0 +1,27 @@
+# Edge image (ADR-0016, ADR-0024): serves the built web app and PWA files, terminates TLS,
+# sets security headers, and passes /api, /sanctum and health checks to PHP-FPM.
+# Build from the repository root:  docker build -f infrastructure/docker/nginx/Dockerfile.prod -t lifeos-web .
+
+FROM node:24-alpine AS web
+WORKDIR /web
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+ARG LIFEOS_VERSION=dev
+ENV VITE_LIFEOS_VERSION=${LIFEOS_VERSION}
+RUN npm run build
+
+FROM nginxinc/nginx-unprivileged:stable-alpine AS runtime
+# Values substituted into templates/*.template at start (official nginx entrypoint).
+ENV LIFEOS_SERVER_NAME=_ \
+    LIFEOS_PHP_UPSTREAM=api:9000 \
+    LIFEOS_REAL_IP_FROM=127.0.0.1/32 \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
+    NGINX_ENVSUBST_FILTER=^(LIFEOS_|NGINX_LOCAL_RESOLVERS)
+COPY infrastructure/docker/nginx/nginx.conf /etc/nginx/nginx.conf
+COPY infrastructure/docker/nginx/templates/ /etc/nginx/templates/
+COPY infrastructure/docker/nginx/snippets/ /etc/nginx/snippets/
+COPY --from=web /web/dist /usr/share/nginx/html
+EXPOSE 8080 8443
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -q -O /dev/null --no-check-certificate https://127.0.0.1:8443/up || exit 1

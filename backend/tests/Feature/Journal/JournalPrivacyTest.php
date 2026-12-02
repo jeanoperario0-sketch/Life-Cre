@@ -115,6 +115,18 @@ it('serves attachments only to their owner, strips metadata by re-encoding, limi
         ->and(DB::table('file_objects')->where('owner_id', $a->id)->count())->toBe(0);
 })->skip(! extension_loaded('gd'), 'needs the gd extension (Docker image rebuilt in Phase 09)');
 
+it('streams attachments through the API from object storage, never redirecting to the bucket (ADR-0024, CSP img-src self)', function () {
+    config(['filesystems.disks.files.driver' => 's3']);
+    Storage::fake('files');
+    member();
+    $e = test()->postJson('/api/v1/journal-entries', ['entry_type' => 'free', 'body' => 'with a photo'])->json('data');
+    $file = test()->post("/api/v1/journal-entries/{$e['id']}/attachments", ['file' => pngUpload()], ['Accept' => 'application/json'])->assertCreated()->json('data');
+
+    $response = test()->get($file['url'])->assertOk()->assertHeader('content-type', 'image/png');
+    expect($response->headers->has('location'))->toBeFalse();
+    expect(bin2hex(substr($response->streamedContent(), 0, 4)))->toBe('89504e47'); // PNG signature
+});
+
 it('exports readable journal text, notes, templates, drafts and images, and deletes every file with the account', function () {
     $a = member();
     $e = test()->postJson('/api/v1/journal-entries', ['entry_type' => 'free', 'title' => 'Title', 'body' => SECRET, 'tags' => ['t1']])->json('data');

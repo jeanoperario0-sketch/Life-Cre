@@ -1,5 +1,7 @@
-import { WifiOff } from 'lucide-react'
+import { RefreshCw, WifiOff } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { useOnlineStatus } from '@/lib/use-online-status'
+import { applyUpdate, usePwa } from '@/pwa/pwa'
 import { cn } from '@/lib/utils'
 
 export function SkipLink() {
@@ -21,6 +23,24 @@ export function OfflineBanner() {
     <div role="status" aria-live="polite" className="flex items-center gap-2 bg-foreground px-4 py-2 text-sm text-background">
       <WifiOff aria-hidden className="size-4 shrink-0" />
       <span>You&apos;re offline. Changes can&apos;t be saved until you reconnect.</span>
+    </div>
+  )
+}
+
+/**
+ * New-version banner (ADR-0015, 05-pwa-and-capacitor.md §2.2). Same bar as the offline banner. It never
+ * reloads by itself, so text a member is typing is never lost; they choose when.
+ */
+export function UpdateBanner() {
+  const { updateReady } = usePwa()
+  if (!updateReady) return null
+  return (
+    <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-foreground px-4 py-2 text-sm text-background">
+      <RefreshCw aria-hidden className="size-4 shrink-0" />
+      <span className="flex-1">A new version of Life OS is ready. Save what you&apos;re writing, then reload.</span>
+      <Button size="sm" variant="secondary" onClick={applyUpdate}>
+        Reload
+      </Button>
     </div>
   )
 }

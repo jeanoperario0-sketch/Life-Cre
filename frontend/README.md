@@ -13,6 +13,9 @@ React + TypeScript + Vite, Tailwind CSS v4, shadcn/ui (Radix), TanStack Query, R
 | `npm run test:e2e` | Playwright smoke tests on phone, tablet, desktop (builds and serves on port 4319). First run: `npx playwright install chromium` |
 | `npm run build` | Type check + production build |
 | `npx playwright test -c playwright.browsers.config.ts --workers=2` | Same mocked suite on Firefox, WebKit (desktop and iPhone 13) and Chromium at 320 px. First run: `npx playwright install firefox webkit`. Known tooling failures: see D-32 and D-33 in `docs/architecture/13-release-qa-report.md` |
+| `npm run test:smoke` | Read-only smoke tests against a deployed environment: `SMOKE_BASE_URL` (required), `SMOKE_EMAIL` and `SMOKE_PASSWORD` (synthetic account), `SMOKE_INSECURE_TLS=1` for the local rehearsal only |
+| `npm run icons` | Render PWA icons, native icons and splash screens from `scripts/brand-icon*.svg` |
+| `npm run cap:sync`, `cap:android`, `cap:ios` | Build and copy into the Capacitor projects, then open Android Studio or Xcode. Scaffold only; see `docs/operations/mobile.md` |
 | `npx playwright test -c playwright.real.config.ts` | Full stack, no mocks: Vite (port 5199) → Laravel API → PostgreSQL. Needs `docker compose --profile serve up -d api` and a fictional member `e2e@example.test` / `correct-horse-battery` (see below) |
 
 ## Backend
@@ -46,3 +49,7 @@ src/
 ├── services/           api-client.ts, query-client.ts
 └── test/               setup, MSW server, contract loader
 ```
+
+## PWA
+
+Production builds generate `dist/sw.js` from `src/pwa/sw-template.js` (precached shell only; `/api`, `/sanctum` and health paths are never handled). Development and tests never register it, and the mocked Playwright config blocks service workers. Details: `docs/operations/pwa.md`.

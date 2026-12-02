@@ -265,9 +265,15 @@ it('neutralises spreadsheet formulas in every export CSV, but keeps negative num
 });
 
 it('lists unsafe production settings and passes a safe set (Phase 13)', function () {
-    config(['app.debug' => true, 'mail.default' => 'log', 'session.secure' => null, 'sanctum.stateful' => ['localhost:5173'], 'app.url' => 'http://lifeos.test']);
-    expect(ProductionConfig::problems())->toHaveCount(5);
+    config(['app.debug' => true, 'mail.default' => 'log', 'session.secure' => null, 'sanctum.stateful' => ['localhost:5173'], 'app.url' => 'http://lifeos.test',
+        'cache.default' => 'failover', 'cache.stores.failover.stores' => ['database', 'array'], 'queue.default' => 'sync',
+        'filesystems.disks.files.driver' => 'local', 'filesystems.disks.exports.driver' => 'local', 'lifeos.data_keys' => '']);
+    expect(ProductionConfig::problems())->toHaveCount(10);
+    config(['cache.default' => 'file']);
+    expect(ProductionConfig::problems())->toContain('CACHE_STORE must be shared (failover with redis,database); rate limits would not hold across containers.');
 
-    config(['app.debug' => false, 'mail.default' => 'smtp', 'session.secure' => true, 'sanctum.stateful' => ['app.lifeos.example'], 'app.url' => 'https://app.lifeos.example']);
+    config(['app.debug' => false, 'mail.default' => 'smtp', 'session.secure' => true, 'sanctum.stateful' => ['app.lifeos.example'], 'app.url' => 'https://app.lifeos.example',
+        'cache.default' => 'failover', 'cache.stores.failover.stores' => ['redis', 'database'], 'queue.default' => 'failover',
+        'filesystems.disks.files.driver' => 's3', 'filesystems.disks.exports.driver' => 's3', 'lifeos.data_keys' => 'k1:'.base64_encode(random_bytes(32))]);
     expect(ProductionConfig::problems())->toBe([]);
 });

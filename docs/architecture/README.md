@@ -25,7 +25,8 @@
 | 10 | [Finance rules](10-finance-rules.md) | Phase 10 money: exact amounts, currency lock, months, budgets, reconciliation, export, deletion |
 | 11 | [Notifications, reports and data use](11-notifications-and-reports.md) | Phase 11: preferences, quiet hours, retries and duplicate prevention, weekly summary, weekly and monthly reports, retention, no analytics or integrations |
 | 12 | [Optional AI assistant: proposal and privacy review](12-ai-assistant-proposal.md) | Phase 12 proposal, not built: data flow, consent UX, threat model, provider abstraction, test plan, cost estimate, owner decisions |
-| 13 | [Release QA report](13-release-qa-report.md) | Phase 13: test results, security, privacy, performance, accessibility, browsers, migrations, backup; severity-ranked defects; residual risks. Not a certification |
+| 13 | [Release QA report](13-release-qa-report.md) | Phase 13: test results, security, privacy, performance, accessibility, browsers, migrations, backup; severity-ranked defects; residual risks. Not a certification. Phase 14 status of the release defects in §7 |
+| — | [Operations](../operations/README.md) | Phase 14: production images, deployment definition, secrets, database backups and restore, runtime services, CI/CD, monitoring, PWA, mobile scaffold, runbooks, release notes, go/no-go (ADR-0024) |
 | ADR | [Decision index](../decisions/README.md) | ADR-0001 to ADR-0023 |
 
 ## Architecture at a glance

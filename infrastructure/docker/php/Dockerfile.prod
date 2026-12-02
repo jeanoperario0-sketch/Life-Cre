@@ -1,0 +1,47 @@
+# Production and staging image for the Laravel backend (ADR-0016, ADR-0024).
+# One image, several roles chosen by the container command: api (PHP-FPM, default), worker, scheduler, migrate.
+# Build from the repository root:  docker build -f infrastructure/docker/php/Dockerfile.prod -t lifeos-api .
+# Holds no secrets: configuration arrives as environment variables at run time.
+
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY backend/composer.json backend/composer.lock ./
+RUN composer install --no-dev --no-interaction --no-progress --no-scripts --no-autoloader --prefer-dist
+COPY backend/ ./
+# APP_ENV=build: the post-autoload-dump script boots Laravel to discover packages; the production
+# configuration guard (App\Support\ProductionConfig) must not run before real settings exist.
+RUN APP_ENV=build composer dump-autoload --no-dev --optimize --no-interaction
+
+FROM php:8.5-fpm-alpine AS runtime
+
+RUN apk add --no-cache postgresql-libs icu-libs libjpeg-turbo libpng libwebp freetype libzip fcgi tini \
+ && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS postgresql-dev icu-dev libjpeg-turbo-dev libpng-dev libwebp-dev freetype-dev libzip-dev linux-headers \
+ && docker-php-ext-configure gd --with-jpeg --with-webp --with-freetype \
+ && docker-php-ext-install -j"$(nproc)" pdo_pgsql intl bcmath pcntl gd exif zip \
+ && apk del .build-deps \
+ && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+
+COPY infrastructure/docker/php/conf.d/lifeos-production.ini "$PHP_INI_DIR/conf.d/zz-lifeos.ini"
+COPY infrastructure/docker/php/fpm-pool.conf /usr/local/etc/php-fpm.d/zz-lifeos.conf
+COPY infrastructure/docker/php/docker-entrypoint.sh /usr/local/bin/lifeos-entrypoint
+
+WORKDIR /var/www/html
+COPY --from=vendor --chown=www-data:www-data /app /var/www/html
+RUN chmod 0755 /usr/local/bin/lifeos-entrypoint \
+ && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+ && chown -R www-data:www-data storage bootstrap/cache
+
+ARG LIFEOS_VERSION=dev
+# Redis uses the Predis client (Composer package): no compiled extension to build or patch.
+ENV LIFEOS_VERSION=${LIFEOS_VERSION} \
+    REDIS_CLIENT=predis \
+    LOG_CHANNEL=stderr \
+    LOG_STDERR_FORMATTER="Monolog\\Formatter\\JsonFormatter"
+
+USER www-data
+EXPOSE 9000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD SCRIPT_NAME=/fpm-ping SCRIPT_FILENAME=/fpm-ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong || exit 1
+
+ENTRYPOINT ["/sbin/tini", "--", "lifeos-entrypoint"]
+CMD ["php-fpm"]

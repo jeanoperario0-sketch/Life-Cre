@@ -11,6 +11,8 @@ docker compose run --rm php ./vendor/bin/pint --test     # formatting
 docker compose --profile serve up -d api                 # API on http://localhost:8000
 ```
 
+Production and staging: images, roles, environment and runbooks are in `docs/operations/` (ADR-0024). Readiness: `GET /health/ready`. First account in invite-only mode: `php artisan lifeos:invite you@example.com`.
+
 Reminders, weekly summaries, security emails, exports and deletions need the scheduler and a queue worker: `php artisan schedule:work` and `php artisan queue:work --queue=reminders,mail,exports,maintenance,default`. Tests use the `sync` queue.
 
 The PHP image is `infrastructure/docker/php/Dockerfile` (Composer image + `pdo_pgsql`, `intl`, `bcmath`, `pcntl`, `gd` with JPEG/WebP, `exif`). Rebuild it after pulling Phase 09: `docker compose build php`.

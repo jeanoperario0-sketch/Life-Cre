@@ -27,10 +27,10 @@ To change a decision, write a new ADR that supersedes the old one. Do not rewrit
 | [0009](ADR-0009-queues-scheduler-reminders.md) | Queues, scheduler, reminders | Accepted; channels **Proposed** | OQ-04 |
 | [0010](ADR-0010-redis-usage-and-cache-policy.md) | Redis usage: no sensitive data | Accepted | — |
 | [0011](ADR-0011-logging-audit-monitoring.md) | Logging, audit, monitoring with redaction | Accepted | — |
-| [0012](ADR-0012-object-storage-and-files.md) | Object storage and files | Accepted | — |
+| [0012](ADR-0012-object-storage-and-files.md) | Object storage and files | Accepted; §3 amended by ADR-0024 | — |
 | [0013](ADR-0013-export-and-deletion-pipeline.md) | Export and deletion pipeline, deletion ledger | Accepted; timing **Proposed** | OQ-12 |
 | [0014](ADR-0014-frontend-architecture.md) | Frontend architecture | Accepted | UX-D3 (visual tokens) |
-| [0015](ADR-0015-pwa-and-capacitor-strategy.md) | One codebase for web, PWA, Capacitor; online-first | Accepted; push timing and OS versions **Proposed** | OQ-04, OQ-25 |
+| [0015](ADR-0015-pwa-and-capacitor-strategy.md) | One codebase for web, PWA, Capacitor; online-first | Accepted; OS versions decided 2026-12-02; push timing **Proposed** | OQ-04 |
 | [0016](ADR-0016-deployment-topology.md) | Deployment topology | Layout accepted; provider and targets **Proposed** | OQ-06 |
 | [0017](ADR-0017-auth-implementation-without-fortify.md) | Auth flows with Laravel primitives; hashed sessions and recovery codes; no remember-me | Accepted (supersedes ADR-0003 item 3) | OQ-22 |
 | [0018](ADR-0018-habit-skips-streak-visibility-one-time-reminders.md) | Neutral habit skips, member-controlled streak visibility, one-time reminders | Accepted | — |
@@ -39,3 +39,4 @@ To change a decision, write a new ADR that supersedes the old one. Do not rewrit
 | [0021](ADR-0021-finance-money-handling.md) | Money as exact minor units with ISO 4217 decimal places, no rounding, carried-forward monthly budgets, currency lock and erase | Accepted (two items are assumptions for owner confirmation) | OQ-19, CR-04 |
 | [0022](ADR-0022-notification-delivery-and-reports.md) | In-app and transactional email only; weekly summary off by default and deduplicated; queued security email; weekly and calendar-month reports computed on request; no analytics or integrations | Accepted (assumptions for owner confirmation) | OQ-04, OQ-18, OQ-26, UX-D2 |
 | [0023](ADR-0023-optional-ai-assistant.md) | Optional AI assistant: three member-started features, goals/habits/routines only, review every send, untrusted output, one guard over swappable providers, limits and budget, content-free audit | **Proposed** — owner approval required | OQ-07 |
+| [0024](ADR-0024-production-runtime.md) | Production runtime: images and roles, failover cache and queue (replaces the ADR-0009 outbox), readiness, edge headers, streamed attachments, Predis, staging guard, invitations, service worker, native minimum OS | Accepted (provider still **Proposed** under ADR-0016) | OQ-06, OQ-08 |

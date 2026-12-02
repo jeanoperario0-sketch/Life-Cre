@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Maskable variant: the mark stays inside the central 80 % safe zone whatever shape the platform cuts. -->
+  <rect width="32" height="32" fill="#0f1714"/>
+  <g transform="translate(16 16) scale(0.56) translate(-16 -16)">
+    <circle cx="16" cy="16" r="12" fill="none" stroke="#22302b" stroke-width="4"/>
+    <path d="M16 4a12 12 0 0 1 11.6 15" fill="none" stroke="#5db0aa" stroke-width="4" stroke-linecap="round"/>
+    <path d="M16 16 L16 6" stroke="#f0b456" stroke-width="3" stroke-linecap="round"/>
+  </g>
+</svg>

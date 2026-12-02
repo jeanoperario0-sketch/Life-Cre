@@ -13,7 +13,7 @@ Exports (R1) and attachments (R2) are C3 files. They must never be public, must 
 
 1. One private S3-compatible bucket per environment with server-side encryption, public access blocked, and prefixes `exports/{owner_uuid}/`, `files/{owner_uuid}/`, `tmp/`.
 2. Object keys use server-generated UUIDs; member input never forms a key.
-3. Downloads always pass through an owner-checked API endpoint that redirects to a signed URL valid P-13.
+3. Downloads always pass through an owner-checked API endpoint. *Amended by ADR-0024 §6 (2026-12-02):* the endpoint streams the file itself instead of redirecting to a signed URL valid P-13, because the CSP allows images from the app origin only and the bucket stays on the private network.
 4. Exports expire after P-15 (purge job) with a bucket lifecycle rule as a second guard.
 5. Uploads (R2) go through the API: content sniffing, size limit P-12, allowed types, EXIF removal (re-encode images), then store. `tmp/` objects expire after one day.
 6. `files/` has versioning or backup with retention P-23 (NFR-BAK-006).

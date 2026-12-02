@@ -1,6 +1,7 @@
 <?php
 
 use App\Domain\Shared\Errors\ApiException;
+use App\Http\Controllers\HealthController;
 use App\Http\ErrorEnvelope;
 use App\Http\Middleware\AddResponseMeta;
 use App\Http\Middleware\AssignRequestId;
@@ -14,6 +15,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -21,6 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        // Readiness (ADR-0024): outside the web and api groups, so no session row or cookie per probe.
+        then: fn () => Route::get('/health/ready', HealthController::class)->name('health.ready'),
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Sanctum SPA cookie auth for same-origin web; bearer tokens for native (ADR-0003).

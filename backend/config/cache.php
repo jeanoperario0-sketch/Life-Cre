@@ -99,10 +99,9 @@ return [
 
         'failover' => [
             'driver' => 'failover',
-            'stores' => [
-                'database',
-                'array',
-            ],
+            // Production: redis,database. Rate-limit counters stay enforced in PostgreSQL if Redis is down
+            // (ADR-0010 §4, ADR-0024). Never end the list with array in production: limits would reset.
+            'stores' => array_values(array_filter(explode(',', (string) env('CACHE_FAILOVER_STORES', 'database,array')))),
         ],
 
     ],

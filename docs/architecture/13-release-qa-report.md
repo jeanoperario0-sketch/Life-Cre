@@ -159,7 +159,7 @@ Severity: **Critical**: data loss or cross-account exposure, exploitable now. **
 ## 5. Release recommendation
 
 - **Code:** no open critical or high defects after this phase.
-- **Release:** not ready for production until D-21 (deployment definition with TLS and headers), D-22 (repository and CI) and a production backup with a tested restore (§3.8) exist.
+- **Release:** not ready for production until D-21 (deployment definition with TLS and headers), D-22 (repository and CI) and a production backup with a tested restore (§3.8) exist. *Phase 14 status: §7.*
 - **Also before release:** a manual screen-reader pass, and a load test of reports and habits on one year of data.
 
 ## 6. Residual risks
@@ -172,3 +172,30 @@ Severity: **Critical**: data loss or cross-account exposure, exploitable now. **
 | Backup and restore in production | No hosting yet | Local drill only; key ring must be backed up with the database |
 | Third-party processors (mail, hosting) | Not chosen | Generic notification text; no analytics |
 | Members' own free text in AI (Phase 12) | Not built | Proposal only; guard tests |
+
+## 7. Phase 14 follow-up (2026-12-02)
+
+Phase 14 built the production runtime and release process (ADR-0024, `docs/operations/`). Status of the
+release-related defects:
+
+| ID | Status after Phase 14 | Evidence |
+|---|---|---|
+| D-21 | **Fixed for the definition; deployment pending.** Production images, nginx with TLS, CSP, HSTS, `frame-ancestors`, `nosniff`, compose definition, environment templates, production guard extended | Release rehearsal; smoke suite header test |
+| D-22 | **Partly fixed.** Local git repository; CI and release workflows written. Not run: no GitHub remote (owner choice) | `.github/workflows/` |
+| D-25 | **Partly fixed.** `memory_limit` 256M in the production image bounds large-image work. Malformed ids or cursors still return 500 | `lifeos-production.ini` |
+| D-28 | **Partly fixed.** `pragmarx/google2fa` pinned to `^9.1`. `preferences` maximum and the `shadcn` CLI in production dependencies remain | `composer.json` |
+| D-31 | Open: error reporter needs owner approval as a processor | `docs/operations/monitoring-and-alerts.md` |
+| D-34 | **Fixed.** `/health/ready` checks database, cache, Redis, scheduler and queue heartbeats; 503 on failure; no session | `tests/Feature/Operations/HealthTest.php` |
+| D-36 (new, Medium) | **Fixed.** With S3 storage, journal image downloads redirected to the bucket's signed URL, which the new CSP (`img-src 'self'`) blocks, and a private-network bucket is unreachable from browsers. Downloads now stream through the owner-checked API from every disk | `JournalPrivacyTest` "streams attachments through the API from object storage"; failed before the fix, passes after; checked on the rehearsal with SeaweedFS |
+| D-37 (new, Low) | **Open, documented.** A deploy on one host has about 30 s of 502 while the single API container is replaced | `docs/operations/deployment.md` |
+
+Backup and restore: an encrypted dump of the rehearsal database restored into a throwaway container with
+matching counts (`docs/operations/runbooks/restore.md`). A production drill is still required (go/no-go Gate 4).
+
+Results after Phase 14 (2026-12-02): Pint pass (315 files); Pest 347 passed; tsc pass; oxlint 0 errors and 7
+warnings; Vitest 227 passed; build pass (main chunk 689 kB, 213 kB gzip); Playwright mocked 32 passed and 1
+skipped; smoke suite against the release rehearsal 13 passed and 1 skipped by design. Real-stack Playwright
+12 passed. The cross-browser suite was not re-run.
+
+Release decision: **no-go** until the owner decisions and provider setup in `docs/operations/go-no-go.md` are done.
+

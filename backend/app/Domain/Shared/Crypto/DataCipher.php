@@ -49,7 +49,7 @@ final class DataCipher
             [$kid, $encoded] = array_pad(explode(':', $pair, 2), 2, '');
             $keys[$kid] = (string) base64_decode(str_starts_with($encoded, 'base64:') ? substr($encoded, 7) : $encoded, true);
         }
-        if ($keys === [] && $environment !== 'production' && $appKey) {
+        if ($keys === [] && ! in_array($environment, ['production', 'staging'], true) && $appKey) {
             $raw = str_starts_with($appKey, 'base64:') ? (string) base64_decode(substr($appKey, 7), true) : $appKey;
             $keys['dev'] = hash_hkdf('sha256', $raw, 32, 'lifeos-data-key-v1');
         }

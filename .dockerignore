@@ -1,0 +1,24 @@
+# Production image build context is the repository root (infrastructure/docker/*/Dockerfile.prod).
+.git
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+backend/vendor
+backend/tests
+backend/storage/logs/*
+backend/storage/framework/cache/data/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/storage/app/private/*
+backend/bootstrap/cache/*.php
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+frontend/android
+frontend/ios
+prototype
+docs/pitch
+**/*.dump
+**/*.pem
+**/*.key

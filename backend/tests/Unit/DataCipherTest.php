@@ -34,5 +34,7 @@ it('reads the key ring from config, derives a development key, and refuses produ
     expect(DataCipher::fromConfig($ring, null, 'production')->currentKeyId())->toBe('k9')
         ->and(DataCipher::fromConfig(null, 'base64:'.base64_encode(str_repeat('b', 32)), 'local')->currentKeyId())->toBe('dev');
     expect(fn () => DataCipher::fromConfig(null, 'base64:'.base64_encode(str_repeat('b', 32)), 'production'))->toThrow(RuntimeException::class);
+    // Phase 14: staging runs the production images and needs its own key ring too.
+    expect(fn () => DataCipher::fromConfig(null, 'base64:'.base64_encode(str_repeat('b', 32)), 'staging'))->toThrow(RuntimeException::class);
     expect(fn () => new DataCipher(['k1' => 'short']))->toThrow(RuntimeException::class);
 });

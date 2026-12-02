@@ -4,8 +4,10 @@ import { createBrowserRouter, RouterProvider } from 'react-router'
 import './index.css'
 import { AppProviders } from '@/app/providers'
 import { routes } from '@/app/router'
+import { registerPwa } from '@/pwa/pwa'
 
 const router = createBrowserRouter(routes)
+registerPwa()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

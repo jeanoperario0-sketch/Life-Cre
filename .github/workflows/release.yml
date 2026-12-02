@@ -1,0 +1,105 @@
+# Release pipeline (ADR-0016 §5, ADR-0024): build images, deploy to staging, smoke test, then production
+# after a required reviewer approves the `production` environment.
+#
+# Off until the owner turns it on: every job needs the repository variable LIFEOS_DEPLOY_ENABLED=true,
+# and the deploy jobs need environment secrets that only exist once hosting is chosen (OQ-06).
+# Staging and production use separate GitHub environments, hosts and secrets (docs/operations/secrets.md).
+name: Release
+
+on:
+  push:
+    branches: [main]          # main → staging
+    tags: ['v*.*.*']          # version tag → staging, then production after approval
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository }}
+
+jobs:
+  images:
+    if: vars.LIFEOS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"; else echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"; fi
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/php/Dockerfile.prod
+          push: true
+          tags: ${{ env.REGISTRY }}/api:${{ steps.tag.outputs.tag }}
+          build-args: LIFEOS_VERSION=${{ steps.tag.outputs.tag }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infrastructure/docker/nginx/Dockerfile.prod
+          push: true
+          tags: ${{ env.REGISTRY }}/web:${{ steps.tag.outputs.tag }}
+          build-args: LIFEOS_VERSION=${{ steps.tag.outputs.tag }}
+
+  staging:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: ${{ vars.LIFEOS_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to the staging host
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+        run: scripts/ci-deploy.sh "${{ needs.images.outputs.tag }}"
+      - name: Smoke tests
+        uses: ./.github/actions/smoke
+        with:
+          base-url: ${{ vars.LIFEOS_URL }}
+          email: ${{ secrets.SMOKE_EMAIL }}
+          password: ${{ secrets.SMOKE_PASSWORD }}
+
+  production:
+    needs: [images, staging]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Required reviewers on this environment are the approval gate (docs/operations/ci-cd.md).
+    environment:
+      name: production
+      url: ${{ vars.LIFEOS_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to the production host
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+        run: scripts/ci-deploy.sh "${{ needs.images.outputs.tag }}"
+      - name: Post-release verification (read-only)
+        uses: ./.github/actions/smoke
+        with:
+          base-url: ${{ vars.LIFEOS_URL }}
+          email: ${{ secrets.SMOKE_EMAIL }}
+          password: ${{ secrets.SMOKE_PASSWORD }}

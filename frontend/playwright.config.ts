@@ -13,6 +13,8 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: 'http://localhost:4319',
+    // The built app registers a service worker (Phase 14); block it so page.route() API mocks see every request.
+    serviceWorkers: 'block',
     trace: 'retain-on-failure',
   },
   projects: [

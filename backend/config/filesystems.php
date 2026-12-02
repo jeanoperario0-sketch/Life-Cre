@@ -31,20 +31,10 @@ return [
     'disks' => [
 
         // Data export archives (FR-CORE-013, ADR-0012). Local private disk for development;
-        // production points this at the private S3 bucket (OQ-06).
+        // production and staging use the private S3-compatible bucket under the exports/ prefix (ADR-0024).
         'exports' => [
             'driver' => env('EXPORTS_DISK_DRIVER', 'local'),
-            'root' => storage_path('app/private/exports-disk'),
-            'serve' => false,
-            'throw' => true,
-            'report' => false,
-        ],
-
-        // Journal attachments and other member files (ADR-0012). Private: no URL, no `serve`; downloads pass
-        // through an owner-checked endpoint. Production sets FILES_DISK_DRIVER=s3 with the private bucket.
-        'files' => [
-            'driver' => env('FILES_DISK_DRIVER', 'local'),
-            'root' => storage_path('app/private/files-disk'),
+            'root' => env('EXPORTS_DISK_DRIVER', 'local') === 's3' ? 'exports' : storage_path('app/private/exports-disk'),
             'serve' => false,
             'throw' => true,
             'report' => false,
@@ -54,6 +44,24 @@ return [
             'bucket' => env('AWS_BUCKET'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'options' => array_filter(['ServerSideEncryption' => env('AWS_SSE')]),
+        ],
+
+        // Journal attachments and other member files (ADR-0012). Private: no URL, no `serve`; downloads pass
+        // through an owner-checked endpoint. Production sets FILES_DISK_DRIVER=s3 with the private bucket.
+        'files' => [
+            'driver' => env('FILES_DISK_DRIVER', 'local'),
+            'root' => env('FILES_DISK_DRIVER', 'local') === 's3' ? 'files' : storage_path('app/private/files-disk'),
+            'serve' => false,
+            'throw' => true,
+            'report' => false,
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION'),
+            'bucket' => env('AWS_BUCKET'),
+            'endpoint' => env('AWS_ENDPOINT'),
+            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'options' => array_filter(['ServerSideEncryption' => env('AWS_SSE')]),
         ],
 
         'local' => [

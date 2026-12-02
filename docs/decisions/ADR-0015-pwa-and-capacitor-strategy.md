@@ -1,6 +1,6 @@
 # ADR-0015: One web codebase for browser, PWA, and Capacitor; online-first
 
-- **Status:** Accepted, except push timing (**OQ-04**) and minimum OS versions (**OQ-25**), which need owner approval
+- **Status:** Accepted, except push timing (**OQ-04**), which needs owner approval. Minimum OS versions decided 2026-12-02 (item 8)
 - **Date:** 2026-12-01
 - **Deciders:** Architect (Phase 02); owner for OQ-04, OQ-25
 - **Related:** ARCH §1, §2, OFF-001..006, FR-NOT-005, FR-JRN-009, NFR-CMP-001..004, `docs/architecture/05-pwa-and-capacitor.md`
@@ -18,6 +18,7 @@ Life OS targets web, installable PWA, Android, and iOS. Offline data rules are u
 5. Native: token auth in secure storage, native push, biometric app lock, privacy screen, universal/app links for email flows.
 6. Reminders are always server-driven; no local notification scheduling in the baseline.
 7. Platform limitations PL-01..PL-10 are documented and re-verified at R1 and R3 planning.
+8. **Minimum OS versions (owner, 2026-12-02; closes OQ-25):** Capacitor 9 defaults: Android 8.0 (API 26, target SDK 37) and iOS 16.0. Revisit when Capacitor raises them. Implementation: ADR-0024 §10–11, `docs/operations/pwa.md`, `docs/operations/mobile.md`.
 
 ## Alternatives considered
 

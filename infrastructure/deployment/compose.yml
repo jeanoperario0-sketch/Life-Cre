@@ -1,0 +1,79 @@
+# Life OS runtime on one Docker host (ADR-0016, ADR-0024). Provider-neutral: PostgreSQL, Redis, object storage
+# and mail are managed services reached over the private network; their addresses and credentials come from
+# the environment file, which lives on the host (or in the secret manager), never in this repository.
+#
+#   LIFEOS_ENV_FILE=/etc/lifeos/production.env LIFEOS_TAG=1.0.0 docker compose -f compose.yml up -d
+#   ...--profile release run --rm migrate      (before switching to a new tag; see docs/operations/deployment.md)
+name: lifeos
+
+x-backend: &backend
+  image: ${LIFEOS_REGISTRY:-ghcr.io/OWNER/life-os}/api:${LIFEOS_TAG:?set LIFEOS_TAG}
+  env_file: ${LIFEOS_ENV_FILE:?set LIFEOS_ENV_FILE}
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  networks: [app]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  web:
+    image: ${LIFEOS_REGISTRY:-ghcr.io/OWNER/life-os}/web:${LIFEOS_TAG:?set LIFEOS_TAG}
+    restart: unless-stopped
+    environment:
+      LIFEOS_SERVER_NAME: ${LIFEOS_SERVER_NAME:?set LIFEOS_SERVER_NAME}
+      LIFEOS_PHP_UPSTREAM: api:9000
+      LIFEOS_REAL_IP_FROM: ${LIFEOS_REAL_IP_FROM:-127.0.0.1/32}
+    ports:
+      - "${LIFEOS_HTTP_BIND:-80}:8080"
+      - "${LIFEOS_HTTPS_BIND:-443}:8443"
+    volumes:
+      - ${LIFEOS_TLS_DIR:?set LIFEOS_TLS_DIR}:/etc/nginx/certs:ro
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [app]
+    logging: *logging
+
+  api:
+    <<: *backend
+
+  # General pool: everything except exports (ADR-0009 §1).
+  worker:
+    <<: *backend
+    command: ["php", "artisan", "queue:work", "redis", "--queue=critical,mail,reminders,default,maintenance", "--sleep=1", "--timeout=60", "--max-time=3600", "--memory=256"]
+    healthcheck: { disable: true }
+    stop_grace_period: 70s
+
+  # Exports build large archives: one at a time, long timeout (REDIS_QUEUE_RETRY_AFTER must exceed it).
+  worker-exports:
+    <<: *backend
+    command: ["php", "artisan", "queue:work", "redis", "--queue=exports", "--sleep=3", "--timeout=600", "--max-time=3600", "--memory=512"]
+    healthcheck: { disable: true }
+    stop_grace_period: 610s
+
+  # Jobs the failover queue stored in PostgreSQL while Redis was unavailable (ADR-0024).
+  worker-fallback:
+    <<: *backend
+    command: ["php", "artisan", "queue:work", "database", "--queue=critical,mail,reminders,default,maintenance,exports", "--sleep=10", "--timeout=600", "--max-time=3600", "--memory=512"]
+    healthcheck: { disable: true }
+    stop_grace_period: 610s
+
+  # Exactly one scheduler per environment; tasks also use onOneServer() locks.
+  scheduler:
+    <<: *backend
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck: { disable: true }
+
+  # One-off: database migrations for a release. Never `migrate:rollback` in production (docs/operations/runbooks/rollback.md).
+  migrate:
+    <<: *backend
+    command: ["php", "artisan", "migrate", "--force", "--no-interaction"]
+    restart: "no"
+    healthcheck: { disable: true }
+    profiles: [release]
+
+networks:
+  app: {}

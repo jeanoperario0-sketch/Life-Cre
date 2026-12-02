@@ -95,7 +95,7 @@ Tests: `JournalPrivacyTest` "stores titles, bodies, drafts, notes and templates 
 - Storage:
   - The `files` disk is private (`storage/app/private/files-disk`).
   - Keys are `files/{owner}/{uuid}`. The original filename is not stored.
-  - Set `FILES_DISK_DRIVER=s3` and the `AWS_*` values to use S3-compatible storage. Downloads then redirect to a signed URL valid for P-13 (15 minutes).
+  - Set `FILES_DISK_DRIVER=s3` and the `AWS_*` values to use S3-compatible storage. Downloads still stream through the owner-checked API (ADR-0024 §6): the CSP allows images from the app origin only and the bucket stays private.
 - The local disk streams the image through the API with `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`.
 
 Tests: `JournalPrivacyTest` "serves attachments only to their owner…", "drops EXIF metadata such as location…".

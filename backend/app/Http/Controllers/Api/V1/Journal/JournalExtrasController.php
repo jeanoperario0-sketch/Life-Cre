@@ -81,19 +81,24 @@ final class JournalExtrasController extends Controller
     }
 
     /**
-     * Owner-checked download (ADR-0012 §3). Object storage answers with a short-lived signed URL (P-13);
-     * the local disk streams through the API. Never cached by shared caches.
+     * Owner-checked download (ADR-0012 §3, amended by ADR-0024 §6). The file streams through the API from
+     * any disk, object storage included: the app's CSP allows images from its own origin only, the bucket
+     * stays on the private network, and no bearer link to the image reaches browser history. Never cached
+     * by shared caches.
      */
     public function download(string $fileId, JournalAttachments $files): BaseResponse
     {
         $file = $files->find($fileId);
         $disk = Storage::disk('files');
-        if (config('filesystems.disks.files.driver') === 's3') {
-            return redirect()->away($disk->temporaryUrl($file->storage_key, now()->addMinutes((int) config('lifeos.signed_url_minutes'))));
-        }
+        $stream = $disk->readStream($file->storage_key);
+        abort_if($stream === null, 404);
 
-        return response($disk->get($file->storage_key), 200, [
+        return response()->stream(function () use ($stream): void {
+            fpassthru($stream);
+            fclose($stream);
+        }, 200, [
             'Content-Type' => $file->mime_type,
+            'Content-Length' => (string) $disk->size($file->storage_key),
             'Content-Disposition' => "inline; filename=\"image.{$file->extension()}\"",
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',

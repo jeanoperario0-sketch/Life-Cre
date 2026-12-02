@@ -18,6 +18,8 @@ The baseline specifies Docker and Nginx. Backups, point-in-time recovery, and en
 5. **Releases:** GitHub Actions builds images, runs checks, deploys to staging, runs smoke tests, then promotes to production after approval (ARCH §10). Migrations are backward compatible for one release (NFR-REL-008).
 6. **Provider and region:** chosen by owner considering jurisdiction (OQ-10), budget, and managed PITR availability. **Owner approval required (OQ-06).**
 
+7. **Implementation (Phase 14, 2026-12-02):** provider-neutral images, compose definition, release rehearsal, CI and release workflows, and runbooks: ADR-0024 and `docs/operations/`. Local stand-ins: MinIO is replaced by SeaweedFS (the MinIO images left Docker Hub). Nothing is deployed until the owner decides item 6.
+
 ## Alternatives considered
 
 | Option | Why not chosen |

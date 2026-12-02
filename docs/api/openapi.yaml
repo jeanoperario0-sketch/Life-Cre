@@ -2303,10 +2303,9 @@ paths:
     parameters: [{ name: fileId, in: path, required: true, schema: { type: string, format: uuid } }]
     get:
       tags: [Journal]
-      summary: "The image, for its owner only (ADR-0012 §3). Local disk: streamed with Cache-Control no-store, private and X-Content-Type-Options nosniff. Object storage: 302 to a signed URL valid P-13 (15 minutes). Another member gets 404."
+      summary: "The image, for its owner only (ADR-0012 §3, ADR-0024 §6). Streamed through the API from any disk, object storage included, with Cache-Control no-store, private and X-Content-Type-Options nosniff; never a redirect to the storage origin. Another member gets 404."
       responses:
         '200': { description: Image bytes, content: { image/jpeg: {}, image/png: {}, image/webp: {} } }
-        '302': { description: Redirect to a short-lived signed URL (object storage) }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/journal-tags:

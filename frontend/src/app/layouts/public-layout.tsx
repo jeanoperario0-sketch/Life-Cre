@@ -1,5 +1,5 @@
 import { Link, Outlet } from 'react-router'
-import { BrandName, OfflineBanner, SkipLink } from '@/components/shared/chrome'
+import { BrandName, OfflineBanner, SkipLink, UpdateBanner } from '@/components/shared/chrome'
 
 /** Signed-out shell: one centred column, brand, footer links. */
 export function PublicLayout() {
@@ -7,6 +7,7 @@ export function PublicLayout() {
     <div className="flex min-h-dvh flex-col">
       <SkipLink />
       <OfflineBanner />
+      <UpdateBanner />
       <header className="px-4 py-5 sm:px-8">
         <Link to="/welcome" className="inline-flex rounded-lg" aria-label="Life OS home">
           <BrandName />

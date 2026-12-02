@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Outlet, matchPath, useLocation, useNavigate } from 'react-router'
 import { Bell, ChartLine, LifeBuoy, LogOut, Monitor, Moon, Settings, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
@@ -19,7 +19,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { BrandMark, BrandName, OfflineBanner, SkipLink } from '@/components/shared/chrome'
+import { BrandMark, BrandName, OfflineBanner, SkipLink, UpdateBanner } from '@/components/shared/chrome'
+import { InstallMenuItem, InstallStepsDialog } from '@/pwa/install'
 import { cn } from '@/lib/utils'
 import { useLogout, type Me } from '@/modules/auth/api'
 import { useUnreadCount } from '@/modules/notifications/api'
@@ -76,6 +77,7 @@ export function AppLayout({ me }: { me: Me }) {
 
       <div className="flex min-w-0 flex-col">
         <OfflineBanner />
+        <UpdateBanner />
         <header className="sticky top-0 z-20 flex items-center justify-between gap-3 bg-background/90 px-4 py-3 backdrop-blur sm:justify-end sm:px-8">
           <Link to="/today" className="rounded-lg sm:hidden" aria-label="Life OS, go to Today">
             <BrandName className="text-lg" />
@@ -157,6 +159,7 @@ function AccountMenu({ me }: { me: Me }) {
   const { theme, setTheme } = useTheme()
   const logout = useLogout()
   const navigate = useNavigate()
+  const [installSteps, setInstallSteps] = useState(false)
 
   const signOut = () => {
     logout.mutate(undefined, {
@@ -223,6 +226,7 @@ function AccountMenu({ me }: { me: Me }) {
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          <InstallMenuItem onShowSteps={() => setInstallSteps(true)} />
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={signOut} disabled={logout.isPending}>
@@ -230,6 +234,7 @@ function AccountMenu({ me }: { me: Me }) {
           {logout.isPending ? 'Signing out…' : 'Sign out'}
         </DropdownMenuItem>
       </DropdownMenuContent>
+      <InstallStepsDialog open={installSteps} onOpenChange={setInstallSteps} />
     </DropdownMenu>
   )
 }

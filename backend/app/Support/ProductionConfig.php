@@ -5,8 +5,8 @@ namespace App\Support;
 use Illuminate\Support\Str;
 
 /**
- * Settings that must hold in production (Phase 13 release review). The app refuses to boot in production
- * when any check fails, so a missing environment value cannot quietly ship debug output, logged reset
+ * Settings that must hold in production and staging (Phase 13 release review, Phase 14). The app refuses to
+ * boot in either environment when any check fails, so a missing environment value cannot quietly ship debug output, logged reset
  * links or session cookies over plain HTTP.
  */
 final class ProductionConfig
@@ -30,6 +30,25 @@ final class ProductionConfig
         }
         if (! Str::startsWith((string) config('app.url'), 'https://')) {
             $problems[] = 'APP_URL must use https.';
+        }
+        if (trim((string) config('lifeos.data_keys')) === '') {
+            $problems[] = 'LIFEOS_DATA_KEYS must be set (ADR-0008); journal text would be unreadable without it.';
+        }
+        // Phase 14 (ADR-0024): containers are replaceable, so nothing durable or shared may live inside one.
+        $cache = (string) config('cache.default');
+        if (in_array($cache, ['array', 'file', 'null'], true)) {
+            $problems[] = 'CACHE_STORE must be shared (failover with redis,database); rate limits would not hold across containers.';
+        }
+        if ($cache === 'failover' && in_array('array', (array) config('cache.stores.failover.stores'), true)) {
+            $problems[] = 'CACHE_FAILOVER_STORES must not include array; rate limits would reset during a Redis outage.';
+        }
+        if (in_array(config('queue.default'), ['sync', 'deferred', 'background', 'null'], true)) {
+            $problems[] = 'QUEUE_CONNECTION must be a real queue (failover with redis,database).';
+        }
+        foreach (['files' => 'FILES_DISK_DRIVER', 'exports' => 'EXPORTS_DISK_DRIVER'] as $disk => $env) {
+            if (config("filesystems.disks.{$disk}.driver") !== 's3') {
+                $problems[] = "{$env} must be s3; files inside a container are lost on redeploy.";
+            }
         }
 
         return $problems;

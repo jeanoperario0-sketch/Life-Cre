@@ -26,3 +26,8 @@ backups/
 .claude/settings.local.json
 .DS_Store
 Thumbs.db
+
+# Local release rehearsal (generated)
+infrastructure/deployment/local/local.env
+infrastructure/deployment/local/rehearsal.secrets
+infrastructure/deployment/local/s3.json

@@ -14,7 +14,7 @@ Reminders must fire at local times within P-19, survive daylight-saving changes,
 1. **Queues** on Redis: `critical`, `reminders`, `default`, `exports`, `maintenance`, with separate worker pools for `exports` (long timeout) and the rest.
 2. **Job payloads carry identifiers only**, never C3 content.
 3. **Jobs are idempotent**, retried with exponential backoff up to P-40, and failures are stored in PostgreSQL `failed_jobs` with alerting.
-4. **Outbox:** if dispatch to Redis fails, the job request is written to a PostgreSQL outbox table and re-dispatched by `outbox:flush` every minute.
+4. **Outbox:** if dispatch to Redis fails, the job request is written to a PostgreSQL outbox table and re-dispatched by `outbox:flush` every minute. *Superseded by ADR-0024 §3 (2026-12-02):* the failover queue writes the job to the PostgreSQL `jobs` table and `worker-fallback` runs it; no outbox table is built.
 5. **Scheduler:** one `schedule:work` instance with `onOneServer()`; task list in `03-cross-cutting-design.md` §6.
 6. **Reminder model:** `reminder_rules` (owner, source type, source ID, local time, weekdays, time zone, `next_fire_at`) in PostgreSQL. Every minute the dispatcher claims due rules (`FOR UPDATE SKIP LOCKED`), inserts `reminder_deliveries(rule_id, scheduled_for)` with a unique constraint, dispatches a delivery job, and recomputes `next_fire_at`.
 7. **Delivery job** checks module visibility, category preferences, quiet hours (reschedule), and `ReminderSource::isSatisfied()` (skip), then sends generic text through enabled channels.

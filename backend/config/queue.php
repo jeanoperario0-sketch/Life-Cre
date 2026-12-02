@@ -83,10 +83,9 @@ return [
 
         'failover' => [
             'driver' => 'failover',
-            'connections' => [
-                'database',
-                'deferred',
-            ],
+            // Production: redis,database. If Redis refuses a job it is stored in PostgreSQL `jobs` and a
+            // fallback worker runs it (ADR-0024; replaces the ADR-0009 §4 outbox).
+            'connections' => array_values(array_filter(explode(',', (string) env('QUEUE_FAILOVER_CONNECTIONS', 'database,deferred')))),
         ],
 
     ],

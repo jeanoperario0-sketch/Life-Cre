@@ -45,4 +45,12 @@ return [
     'api_requests_per_minute' => 120,            // P-36
     'native_token_days' => 90,                   // OQ-22 (proposed)
     'breached_password_check' => (bool) env('LIFEOS_BREACHED_PASSWORD_CHECK', false),
+    // Readiness check GET /health/ready (ADR-0011 §5, ADR-0024). Staging and production turn both on.
+    'health' => [
+        'check_redis' => (bool) env('LIFEOS_HEALTH_CHECK_REDIS', false),
+        'require_workers' => (bool) env('LIFEOS_HEALTH_REQUIRE_WORKERS', false),
+        'scheduler_max_age' => 180,               // seconds; the scheduler beats every minute
+        'queue_max_age' => 300,                   // seconds; NFR-REL-005 alerts after 5 minutes
+        'queues' => ['default', 'exports'],       // one per worker pool
+    ],
 ];

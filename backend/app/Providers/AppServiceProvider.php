@@ -24,7 +24,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        if ($this->app->isProduction() && ($problems = ProductionConfig::problems()) !== []) {
+        // Staging runs the production images and must hold the same line (Phase 14, ADR-0024).
+        if ($this->app->environment(['production', 'staging']) && ($problems = ProductionConfig::problems()) !== []) {
             throw new \RuntimeException('Unsafe production configuration: '.implode(' ', $problems));
         }
 
