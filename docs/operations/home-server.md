@@ -52,8 +52,7 @@ devices, at an address like `https://my-pc.tail1234.ts.net`. Nothing is public. 
   ```bash
   # Signing key, created on this PC in infrastructure/deployment/local/ (git-ignored). Back up both files.
   base64 -w0 infrastructure/deployment/local/android-sideload.jks | gh secret set ANDROID_KEYSTORE_BASE64 -R jeanoperario0-sketch/Life-Cre
-  grep '^ANDROID_KEYSTORE_PASSWORD=' infrastructure/deployment/local/android-sideload.secrets | cut -d= -f2- | tr -d '
-' | gh secret set ANDROID_KEYSTORE_PASSWORD -R jeanoperario0-sketch/Life-Cre
+  grep '^ANDROID_KEYSTORE_PASSWORD=' infrastructure/deployment/local/android-sideload.secrets | cut -d= -f2- | tr -d '\n' | gh secret set ANDROID_KEYSTORE_PASSWORD -R jeanoperario0-sketch/Life-Cre
   # Your server address, once the home server runs:
   gh variable set LIFEOS_APP_URL -R jeanoperario0-sketch/Life-Cre --body https://<your address>
   gh workflow run "Android app" -R jeanoperario0-sketch/Life-Cre
