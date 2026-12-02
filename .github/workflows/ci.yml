@@ -106,9 +106,18 @@ jobs:
           distribution: temurin
           java-version: 21
       - working-directory: frontend
+        # Repository variable LIFEOS_APP_URL (an https origin) makes the APK load that environment (ADR-0025).
+        env:
+          LIFEOS_APP_URL: ${{ vars.LIFEOS_APP_URL }}
         run: npm ci --no-audit --no-fund && npm run build && npx cap sync android
       - working-directory: frontend/android
         run: ./gradlew assembleDebug --no-daemon
+      - name: Download link for testers (debug-signed, sideload only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: life-os-android-debug${{ vars.LIFEOS_APP_URL && '' || '-no-server' }}
+          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
 
   secrets-scan:
     name: Secret scan

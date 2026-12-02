@@ -27,7 +27,7 @@ writing that pushing a `v*.*.*` tag deploys to production with no approval step.
 | Backend | Pint (style), Pest (feature, authorization, contract and privacy tests on PostgreSQL), `composer audit` |
 | Frontend | `tsc`, oxlint, Vitest, production build, `npm audit --omit=dev`, Playwright against the mocked API (phone, tablet, desktop) |
 | Production images | Builds the `api` and `web` images (not pushed) |
-| Android | `cap sync android` and `gradlew assembleDebug` (unsigned debug build; scaffold check only) |
+| Android | `cap sync android` and `gradlew assembleDebug`; uploads the debug APK as a download (ADR-0025; points at `vars.LIFEOS_APP_URL` when set) |
 | Secret scan | gitleaks over the full history |
 
 CI uses no secrets. The backend job copies `.env.example` and generates a throwaway key.

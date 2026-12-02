@@ -10,6 +10,7 @@ repository exists locally with no remote; the CI and release workflows are writt
 
 | Document | Covers |
 |---|---|
+| [home-server.md](home-server.md) | Free: run Life OS on your PC and use it on your phone over Tailscale (ADR-0026) |
 | [deployment.md](deployment.md) | Images, the compose definition, host layout, first and routine deploys, release rehearsal |
 | [secrets.md](secrets.md) | Secret inventory, staging and production separation, storage, rotation, CI rules |
 | [database.md](database.md) | PostgreSQL provisioning, roles, TLS, backups, point-in-time recovery, migrations policy |
