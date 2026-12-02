@@ -41,14 +41,26 @@ devices, at an address like `https://my-pc.tail1234.ts.net`. Nothing is public. 
 - **Any phone (Android or iPhone):** open `https://<your address>` in the browser.
   - Android Chrome: menu → **Install app**.
   - iPhone Safari: Share → **Add to Home Screen**.
-- **Android APK** (ADR-0025): set the address once, and CI builds an APK for it:
+- **Android app (APK):** one stable download link, also in the repository README:
+  https://github.com/jeanoperario0-sketch/Life-Cre/releases/download/android-latest/life-os.apk
+  Open it on the phone while signed in to GitHub (the repository is private), open the file, allow "Install
+  unknown apps". Tailscale must be on for the app to connect. Newer builds install over older ones.
+
+  The "Android app" workflow builds and publishes it on every change to the app, or on demand
+  (GitHub → Actions → Android app → Run workflow). One-time setup, run once in Git Bash in the project folder:
 
   ```bash
+  # Signing key, created on this PC in infrastructure/deployment/local/ (git-ignored). Back up both files.
+  base64 -w0 infrastructure/deployment/local/android-sideload.jks | gh secret set ANDROID_KEYSTORE_BASE64 -R jeanoperario0-sketch/Life-Cre
+  grep '^ANDROID_KEYSTORE_PASSWORD=' infrastructure/deployment/local/android-sideload.secrets | cut -d= -f2- | tr -d '
+' | gh secret set ANDROID_KEYSTORE_PASSWORD -R jeanoperario0-sketch/Life-Cre
+  # Your server address, once the home server runs:
   gh variable set LIFEOS_APP_URL -R jeanoperario0-sketch/Life-Cre --body https://<your address>
+  gh workflow run "Android app" -R jeanoperario0-sketch/Life-Cre
   ```
 
-  Then GitHub → Actions → CI → newest run → Artifacts → `life-os-android-debug`. Unzip, open `app-debug.apk`
-  on the phone, allow "Install unknown apps". Tailscale must be on for the app to connect.
+  Keep `android-sideload.jks` and `android-sideload.secrets` safe: with a different key, phones must uninstall
+  the app (and sign in again) before installing a new build.
 
 ## Everyday
 

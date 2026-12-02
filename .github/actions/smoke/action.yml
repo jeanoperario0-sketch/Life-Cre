@@ -1,9 +1,9 @@
 name: Smoke tests
 description: Read-only Playwright checks against a deployed environment (frontend/e2e-smoke). Writes no member data.
 inputs:
-  base-url: { required: true, description: Origin of the environment, e.g. https://staging.example.com }
-  email: { required: false, description: Synthetic smoke account (secret) }
-  password: { required: false, description: Synthetic smoke account password (secret) }
+  base-url: { required: true, description: "Origin of the environment, for example https://staging.example.com" }
+  email: { required: false, description: "Synthetic smoke account (secret)" }
+  password: { required: false, description: "Synthetic smoke account password (secret)" }
 runs:
   using: composite
   steps:
