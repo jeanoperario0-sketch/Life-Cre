@@ -22,8 +22,8 @@ sign-in (ADR-0003 §2) is R3 work and not built. Nothing is hosted yet (OQ-06).
    named `...-no-server` and cannot sign in.
 3. For testers only, installed by sideloading. Not uploaded to Google Play: a store build needs a release
    signing key, the final app ID (OQ-28), and the R3 items (native sign-in, app lock, privacy screen).
-4. The hosted origin should be **staging** while testing; never point a test build at production without the
-   owner's decision.
+4. The hosted origin is the owner's home server (ADR-0026) or staging; never point a test build at production
+   without the owner's decision.
 
 ## Alternatives considered
 

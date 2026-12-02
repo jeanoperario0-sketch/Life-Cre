@@ -31,3 +31,8 @@ Thumbs.db
 infrastructure/deployment/local/local.env
 infrastructure/deployment/local/rehearsal.secrets
 infrastructure/deployment/local/s3.json
+infrastructure/deployment/local/*.env
+infrastructure/deployment/local/*.secrets
+infrastructure/deployment/local/*-s3.json
+infrastructure/deployment/local/*-certs/
+infrastructure/deployment/local/*.pub

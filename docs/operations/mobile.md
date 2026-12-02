@@ -10,7 +10,8 @@ belongs to R3 and needs the items under "Before a store release". No store accou
 ADR-0025. The APK loads a hosted Life OS environment, so sign-in and every feature work as in the browser.
 It needs a deployed environment first (nothing is hosted yet, OQ-06).
 
-1. Deploy staging ([deployment.md](deployment.md)) so it answers at, for example, `https://staging.example.com`.
+1. Have a running environment: the free home server ([home-server.md](home-server.md), address like
+   `https://my-pc.tail1234.ts.net`, phone needs Tailscale on) or a deployed staging ([deployment.md](deployment.md)).
 2. Set the repository variable once: `gh variable set LIFEOS_APP_URL --body https://staging.example.com`.
 3. Every CI run then builds the APK. On GitHub: **Actions → CI → the latest run → Artifacts →
    `life-os-android-debug`**, download and unzip `app-debug.apk`. Or: `gh run download --name life-os-android-debug`.

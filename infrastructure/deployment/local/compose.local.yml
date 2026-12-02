@@ -1,5 +1,6 @@
-# Local release rehearsal (Phase 14): the production images with local stand-ins for the managed services.
-# Synthetic data only (NFR-PRV-008). Started by scripts/release-rehearsal.sh; never used for staging or production.
+# Local stand-ins for the managed services, used with the production images by scripts/release-rehearsal.sh:
+# the release rehearsal (synthetic data only, NFR-PRV-008) and the owner's home server (scripts/home-server.sh,
+# ADR-0026), each as its own compose project with its own volumes and secrets. Never staging or production.
 services:
   api:
     depends_on: &services
@@ -45,7 +46,7 @@ services:
     command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-ip=s3"]
     volumes:
       - rehearsal-s3:/data
-      - ./local/s3.json:/etc/seaweedfs/s3.json:ro
+      - ${LIFEOS_S3_CONFIG:-./local/s3.json}:/etc/seaweedfs/s3.json:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status"]
       interval: 3s
@@ -63,7 +64,7 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "127.0.0.1:8025:8025"
+      - "${LIFEOS_MAIL_UI_BIND:-127.0.0.1:8025}:8025"
     networks: [app]
 
 volumes:
