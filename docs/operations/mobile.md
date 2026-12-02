@@ -5,6 +5,21 @@ output, but members cannot sign in from them yet. The web app signs in with a sa
 WebView origins (`capacitor://localhost`, `https://localhost`) are cross-site to the API (PL-06). Native release
 belongs to R3 and needs the items under "Before a store release". No store account exists and nothing is published.
 
+## Android test app (APK) for phones
+
+ADR-0025. The APK loads a hosted Life OS environment, so sign-in and every feature work as in the browser.
+It needs a deployed environment first (nothing is hosted yet, OQ-06).
+
+1. Deploy staging ([deployment.md](deployment.md)) so it answers at, for example, `https://staging.example.com`.
+2. Set the repository variable once: `gh variable set LIFEOS_APP_URL --body https://staging.example.com`.
+3. Every CI run then builds the APK. On GitHub: **Actions → CI → the latest run → Artifacts →
+   `life-os-android-debug`**, download and unzip `app-debug.apk`. Or: `gh run download --name life-os-android-debug`.
+4. On the phone: open the APK, allow "Install unknown apps" for the browser or file manager, and install.
+   Play Protect may warn because the build is debug-signed; that is expected for test builds.
+
+Until step 2, the artifact is named `life-os-android-debug-no-server`: it installs and opens but cannot sign in.
+Local build: `LIFEOS_APP_URL=https://staging.example.com npm run cap:sync`, then build in Android Studio.
+
 ## What is in the repository
 
 | Item | Value |
