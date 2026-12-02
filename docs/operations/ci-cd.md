@@ -1,8 +1,24 @@
 # CI/CD
 
-Workflows live in `.github/workflows/`. They have not run yet: the repository has no GitHub remote (owner
-decision, Phase 14). Once pushed, CI runs on every pull request and on `main`; the release workflow stays off
-until the repository variable `LIFEOS_DEPLOY_ENABLED` is `true`.
+Workflows live in `.github/workflows/`. The repository is on GitHub (private, owner account on the Free plan)
+since 2026-12-02. CI runs on every pull request and on `main`; the release workflow stays off until the
+repository variable `LIFEOS_DEPLOY_ENABLED` is `true`.
+
+## Current GitHub settings (2026-12-02)
+
+| Setting | State |
+|---|---|
+| Environment `staging` | Created. Deploys only from branch `main` and tags `v*.*.*`. No secrets yet |
+| Environment `production` | Created. Deploys only from tags `v*.*.*`. **No required reviewer**. No secrets yet |
+| Branch protection on `main` | **Not available**: GitHub Free does not offer it for private repositories (HTTP 403) |
+| Tag rules (rulesets) | **Not available** on Free for private repositories (HTTP 403) |
+| Required reviewers on `production` | **Not available** on Free for private repositories (HTTP 422) |
+| `LIFEOS_DEPLOY_ENABLED` | Not set, so nothing deploys |
+
+The owner chose to stay on Free for now. Until the plan changes, the gates are by agreement: work on branches,
+merge through pull requests only when CI is green, and keep `LIFEOS_DEPLOY_ENABLED` unset. Before enabling
+deploys, either upgrade to GitHub Pro (then run the protection, ruleset and reviewer commands below) or accept in
+writing that pushing a `v*.*.*` tag deploys to production with no approval step.
 
 ## CI (`ci.yml`)
 
@@ -28,7 +44,7 @@ Each deploy job uses a GitHub environment (`staging`, `production`) with its own
 pinned host key and runs `deploy-host.sh <tag>`, which migrates, starts the containers and waits for readiness.
 The smoke action (`.github/actions/smoke`) runs `frontend/e2e-smoke`, which is read-only.
 
-## One-time setup (owner, after creating the GitHub repository)
+## Full setup (needs GitHub Pro, Team or a public repository)
 
 Replace `OWNER/REPO`. These commands change repository settings; run them yourself.
 

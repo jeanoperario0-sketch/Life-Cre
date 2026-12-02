@@ -25,7 +25,7 @@ Legend: ✅ done and verified · ⏳ owner action or decision · ❌ not done.
 | Q3 | Playwright mocked suite green; real-stack suite green | Same |
 | Q4 | High-severity defects from Phase 13 fixed (D-01, D-02, D-03, D-35) | ✅ |
 | Q5 | Remaining medium defects accepted or fixed (D-15, D-16 performance; D-04..D-10 fixed in Phase 13) | ⏳ owner accepts D-15, D-16 |
-| Q6 | CI green on GitHub for the release commit, including secret scan | ❌ no remote yet |
+| Q6 | CI green on GitHub for the release commit, including secret scan | ⏳ repository on GitHub since 2026-12-02 |
 | Q7 | Dependency audits clean (`composer audit`, `npm audit --omit=dev`) | ✅ local, 2026-12-02 |
 
 ## Infrastructure (on the chosen provider)
@@ -38,7 +38,7 @@ Legend: ✅ done and verified · ⏳ owner action or decision · ❌ not done.
 | I4 | `LIFEOS_DATA_KEYS` generated and stored offline in two places, apart from backups | ⏳ |
 | I5 | TLS certificate from a public CA; HTTP → HTTPS; HSTS | ⏳ (✅ in rehearsal, self-signed) |
 | I6 | `TRUSTED_PROXIES` / `LIFEOS_REAL_IP_FROM` match the real proxy | ⏳ |
-| I7 | Branch protection, `production` environment with required reviewer, tag rules ([ci-cd.md](ci-cd.md)) | ⏳ |
+| I7 | Branch protection, `production` environment with required reviewer, tag rules ([ci-cd.md](ci-cd.md)) | ⏳ environments and deploy branch/tag policies set; protection and reviewer need GitHub Pro (owner stays on Free for now) |
 | I8 | Uptime monitor and alert routes ([monitoring-and-alerts.md](monitoring-and-alerts.md)) | ⏳ |
 
 ## Release rehearsal (local, done)

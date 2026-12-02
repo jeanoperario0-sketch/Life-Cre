@@ -25,7 +25,8 @@ jobs:
       - name: Prepare a throwaway test environment
         run: cp backend/.env.example backend/.env
       - name: Build the dev image and start PostgreSQL
-        run: docker compose build php && docker compose up -d --wait db
+        # docker-compose.yml shares a Composer cache volume across projects; CI creates it empty.
+        run: docker volume create lifeos-composer-cache && docker compose build php && docker compose up -d --wait db
       - name: Install dependencies
         run: docker compose run --rm -T php composer install --no-interaction --no-progress
       - name: Generate a throwaway app key

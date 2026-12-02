@@ -1,0 +1,8 @@
+# Reviewed false positives (2026-12-02). Each line is one finding's fingerprint, not a path or rule allowlist.
+# JournalPrivacyTest: a fictional sentence used to prove journal text never reaches logs, and a test idempotency key.
+31e3e48934575ced64bc0215cba07c55e544657f:backend/tests/Feature/Journal/JournalPrivacyTest.php:generic-api-key:24
+31e3e48934575ced64bc0215cba07c55e544657f:backend/tests/Feature/Journal/JournalPrivacyTest.php:generic-api-key:72
+31e3e48934575ced64bc0215cba07c55e544657f:backend/tests/Feature/Journal/JournalPrivacyTest.php:generic-api-key:73
+31e3e48934575ced64bc0215cba07c55e544657f:backend/tests/Feature/Journal/JournalPrivacyTest.php:generic-api-key:75
+# deployment.md: the word "password" in prose about managed Redis.
+3345a678b5574b80c8e76b176b38325761c4f6b7:docs/operations/deployment.md:generic-api-key:4
