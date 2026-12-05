@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/shared/page-header'
 import { UnavailableNotice } from '@/components/shared/states'
+import { AndroidAppLink } from '@/pwa/android'
 
 /** Area pages that exist in navigation but are not built yet. They say so plainly. */
 export function AreaUnavailablePage({ title, summary, release }: { title: string; summary: string; release: string }) {
@@ -73,6 +74,7 @@ export function WelcomePage() {
           <Link to="/register">Create an account</Link>
         </Button>
       </div>
+      <AndroidAppLink />
     </div>
   )
 }

@@ -64,7 +64,8 @@ describe('Plan → Day (FR-PLAN-002, US-071)', () => {
           : HttpResponse.json(contractExample('/api/v1/tasks', 'get', '200')),
       ),
     )
-    renderRoute('/plan/day?date=2026-12-02')
+    // The "No date" list only shows on today's page, so open the page without a date (today in the member's zone).
+    renderRoute('/plan/day')
     expect(await screen.findByText("Tasks without a date didn't load")).toBeInTheDocument()
   })
 

@@ -20,6 +20,10 @@ It needs a deployed environment first (nothing is hosted yet, OQ-06).
    Play Protect may warn because the build is debug-signed; that is expected for test builds.
 
 Until step 2, the artifact is named `life-os-android-debug-no-server`: it installs and opens but cannot sign in.
+
+The web app links to the same file. On an Android phone's browser (not the installed app or its home-screen
+copy), the welcome page and the account menu show **Get the Android app**. A build can point the link elsewhere
+with `VITE_LIFEOS_APK_URL`, or hide it with an empty value.
 Local build: `LIFEOS_APP_URL=https://staging.example.com npm run cap:sync`, then build in Android Studio.
 
 ## What is in the repository

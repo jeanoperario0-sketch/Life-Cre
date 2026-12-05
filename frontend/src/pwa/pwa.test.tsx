@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { axeViolations, renderRoute } from '@/test/render'
 import { needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
 import { precacheList } from './vite-plugin'
+import { ANDROID_APK_URL, offersAndroidApp } from './android'
+import { server, signedOut } from '@/test/server'
 
 afterEach(() => pwaTesting.reset())
 
@@ -100,5 +102,42 @@ describe('installing the app (PL-04, PL-05)', () => {
     ])
     expect(await axeViolations(dialog)).toEqual([])
     ua.mockRestore()
+  })
+})
+
+describe('Android app download link (ADR-0025)', () => {
+  const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36'
+
+  it('is offered only in Android browsers, not in the installed app, the home-screen copy, or other systems', () => {
+    expect(offersAndroidApp({ userAgent: android }, false, false)).toBe(true)
+    expect(offersAndroidApp({ userAgent: android }, true, false)).toBe(false)
+    expect(offersAndroidApp({ userAgent: android }, false, true)).toBe(false)
+    expect(offersAndroidApp({ userAgent: android }, false, false, '')).toBe(false)
+    expect(offersAndroidApp({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1' }, false, false)).toBe(false)
+    expect(offersAndroidApp({ userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140' }, false, false)).toBe(false)
+  })
+
+  it('shows Get the Android app on the welcome page and in the account menu on Android', async () => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(android)
+    server.use(signedOut)
+    const welcome = renderRoute('/welcome')
+    const link = await screen.findByRole('link', { name: 'Get the Android app' })
+    expect(link).toHaveAttribute('href', ANDROID_APK_URL)
+    expect(await axeViolations(welcome.container)).toEqual([])
+    welcome.unmount()
+
+    server.resetHandlers()
+    const user = userEvent.setup()
+    renderRoute('/today')
+    await user.click(await screen.findByRole('button', { name: 'Account menu for Rin' }))
+    expect(await screen.findByRole('menuitem', { name: 'Get the Android app' })).toHaveAttribute('href', ANDROID_APK_URL)
+    ua.mockRestore()
+  })
+
+  it('is hidden on desktop browsers', async () => {
+    server.use(signedOut)
+    renderRoute('/welcome')
+    await screen.findByRole('link', { name: 'Sign in' })
+    expect(screen.queryByRole('link', { name: 'Get the Android app' })).not.toBeInTheDocument()
   })
 })

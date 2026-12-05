@@ -7,7 +7,8 @@ diagnose anything or replace professional medical or mental-health care.
 
 - **Android:** [download life-os.apk](https://github.com/jeanoperario0-sketch/Life-Cre/releases/download/android-latest/life-os.apk)
   ([release page](https://github.com/jeanoperario0-sketch/Life-Cre/releases/tag/android-latest)). Open the
-  link on your phone while signed in to GitHub, open the file, and allow "Install unknown apps".
+  link on your phone, open the file, and allow "Install unknown apps". On an Android phone the Life OS
+  welcome page and account menu also show **Get the Android app**.
 - **iPhone, or any phone:** open your Life OS address in the browser, then **Add to Home Screen** (Safari) or
   **Install app** (Chrome).
 
