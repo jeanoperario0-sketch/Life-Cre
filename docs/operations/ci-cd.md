@@ -1,24 +1,25 @@
 # CI/CD
 
-Workflows live in `.github/workflows/`. The repository is on GitHub (private, owner account on the Free plan)
-since 2026-12-02. CI runs on every pull request and on `main`; the release workflow stays off until the
+Workflows live in `.github/workflows/`. The repository is on GitHub since 2026-12-02 and public since
+2026-12-05 (owner account on the Free plan). CI runs on every pull request and on `main`; the release workflow stays off until the
 repository variable `LIFEOS_DEPLOY_ENABLED` is `true`.
 
-## Current GitHub settings (2026-12-02)
+## Current GitHub settings (2026-12-05)
+
+The owner made the repository public on 2026-12-05. Public repositories get these protections on the Free plan.
 
 | Setting | State |
 |---|---|
-| Environment `staging` | Created. Deploys only from branch `main` and tags `v*.*.*`. No secrets yet |
-| Environment `production` | Created. Deploys only from tags `v*.*.*`. **No required reviewer**. No secrets yet |
-| Branch protection on `main` | **Not available**: GitHub Free does not offer it for private repositories (HTTP 403) |
-| Tag rules (rulesets) | **Not available** on Free for private repositories (HTTP 403) |
-| Required reviewers on `production` | **Not available** on Free for private repositories (HTTP 422) |
+| Visibility | **Public**: code, docs (including `docs/pitch/`) and commit author names and emails are visible to anyone |
+| Environment `staging` | Deploys only from branch `main` and tags `v*.*.*`. No secrets yet |
+| Environment `production` | Deploys only from tags `v*.*.*`. **Required reviewer: the owner**. No secrets yet |
+| Branch protection on `main` | Pull request required (0 approvals, stale approvals dismissed), all 5 CI checks required and up to date, conversations resolved, applies to admins, no force pushes or deletion |
+| Tag ruleset `release tags` | `refs/tags/v*`: no deletion, no update, no force push |
+| Security | Dependabot alerts and security updates, secret scanning and push protection on |
 | `LIFEOS_DEPLOY_ENABLED` | Not set, so nothing deploys |
 
-The owner chose to stay on Free for now. Until the plan changes, the gates are by agreement: work on branches,
-merge through pull requests only when CI is green, and keep `LIFEOS_DEPLOY_ENABLED` unset. Before enabling
-deploys, either upgrade to GitHub Pro (then run the protection, ruleset and reviewer commands below) or accept in
-writing that pushing a `v*.*.*` tag deploys to production with no approval step.
+Secrets stay out of the repository and CI logs as before; a public repository makes that rule stricter, not
+looser. Workflows from forks get no secrets and no write token (GitHub default for pull requests from forks).
 
 ## CI (`ci.yml`)
 

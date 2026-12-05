@@ -43,7 +43,7 @@ export const pwaTesting = {
   },
 }
 
-function isNativeShell(): boolean {
+export function isNativeShell(): boolean {
   const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
   return cap?.isNativePlatform?.() === true
 }

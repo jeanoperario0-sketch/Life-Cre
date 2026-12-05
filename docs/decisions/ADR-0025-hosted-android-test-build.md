@@ -20,9 +20,13 @@ sign-in (ADR-0003 §2) is R3 work and not built. Nothing is hosted yet (OQ-06).
 2. CI builds a debug-signed APK on every run and offers it as a download (artifact, kept 14 days). With the
    repository variable `LIFEOS_APP_URL` set, the APK points at that environment; without it, the artifact is
    named `...-no-server` and cannot sign in.
-3. For testers only, installed by sideloading. Not uploaded to Google Play: a store build needs a release
+3. *Added 2026-12-02:* the "Android app" workflow signs a release APK with a fixed sideload key (repository
+   secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`; the key file stays git-ignored on the owner's
+   PC) and publishes it as `life-os.apk` on the `android-latest` pre-release, so one link always serves the
+   newest build and `versionCode` (the run number) lets it install over the previous one.
+4. For testers only, installed by sideloading. Not uploaded to Google Play: a store build needs a release
    signing key, the final app ID (OQ-28), and the R3 items (native sign-in, app lock, privacy screen).
-4. The hosted origin is the owner's home server (ADR-0026) or staging; never point a test build at production
+5. The hosted origin is the owner's home server (ADR-0026) or staging; never point a test build at production
    without the owner's decision.
 
 ## Alternatives considered

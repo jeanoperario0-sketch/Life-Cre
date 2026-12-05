@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "com.example.lifeos"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // CI passes a growing number so a newer APK installs over the old one (ADR-0025).
+        versionCode((System.getenv("LIFEOS_VERSION_CODE") ?: "1") as int)
+        versionName(System.getenv("LIFEOS_VERSION_NAME") ?: "1.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +23,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Sideload signing key (ADR-0025): supplied by CI from repository secrets; never in the repository.
+    // Without it the release build is unsigned and cannot be installed.
+    def keystoreFile = System.getenv("LIFEOS_KEYSTORE_FILE")
+    signingConfigs {
+        if (keystoreFile) {
+            sideload {
+                storeFile file(keystoreFile)
+                storePassword System.getenv("LIFEOS_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("LIFEOS_KEY_ALIAS") ?: "lifeos"
+                keyPassword System.getenv("LIFEOS_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keystoreFile) {
+                signingConfig signingConfigs.sideload
+            }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

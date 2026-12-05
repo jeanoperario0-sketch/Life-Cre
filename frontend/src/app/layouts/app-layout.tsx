@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BrandMark, BrandName, OfflineBanner, SkipLink, UpdateBanner } from '@/components/shared/chrome'
+import { AndroidAppMenuItem } from '@/pwa/android'
 import { InstallMenuItem, InstallStepsDialog } from '@/pwa/install'
 import { cn } from '@/lib/utils'
 import { useLogout, type Me } from '@/modules/auth/api'
@@ -227,6 +228,7 @@ function AccountMenu({ me }: { me: Me }) {
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <InstallMenuItem onShowSteps={() => setInstallSteps(true)} />
+          <AndroidAppMenuItem />
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={signOut} disabled={logout.isPending}>

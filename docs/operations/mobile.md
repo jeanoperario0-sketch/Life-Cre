@@ -13,12 +13,17 @@ It needs a deployed environment first (nothing is hosted yet, OQ-06).
 1. Have a running environment: the free home server ([home-server.md](home-server.md), address like
    `https://my-pc.tail1234.ts.net`, phone needs Tailscale on) or a deployed staging ([deployment.md](deployment.md)).
 2. Set the repository variable once: `gh variable set LIFEOS_APP_URL --body https://staging.example.com`.
-3. Every CI run then builds the APK. On GitHub: **Actions → CI → the latest run → Artifacts →
+3. Download from https://github.com/jeanoperario0-sketch/Life-Cre/releases/download/android-latest/life-os.apk
+   (signed, published by the "Android app" workflow; setup in [home-server.md](home-server.md)). CI also builds a debug APK on every run. On GitHub: **Actions → CI → the latest run → Artifacts →
    `life-os-android-debug`**, download and unzip `app-debug.apk`. Or: `gh run download --name life-os-android-debug`.
 4. On the phone: open the APK, allow "Install unknown apps" for the browser or file manager, and install.
    Play Protect may warn because the build is debug-signed; that is expected for test builds.
 
 Until step 2, the artifact is named `life-os-android-debug-no-server`: it installs and opens but cannot sign in.
+
+The web app links to the same file. On an Android phone's browser (not the installed app or its home-screen
+copy), the welcome page and the account menu show **Get the Android app**. A build can point the link elsewhere
+with `VITE_LIFEOS_APK_URL`, or hide it with an empty value.
 Local build: `LIFEOS_APP_URL=https://staging.example.com npm run cap:sync`, then build in Android Studio.
 
 ## What is in the repository

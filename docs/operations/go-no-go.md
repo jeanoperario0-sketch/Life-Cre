@@ -38,7 +38,7 @@ Legend: ✅ done and verified · ⏳ owner action or decision · ❌ not done.
 | I4 | `LIFEOS_DATA_KEYS` generated and stored offline in two places, apart from backups | ⏳ |
 | I5 | TLS certificate from a public CA; HTTP → HTTPS; HSTS | ⏳ (✅ in rehearsal, self-signed) |
 | I6 | `TRUSTED_PROXIES` / `LIFEOS_REAL_IP_FROM` match the real proxy | ⏳ |
-| I7 | Branch protection, `production` environment with required reviewer, tag rules ([ci-cd.md](ci-cd.md)) | ⏳ environments and deploy branch/tag policies set; protection and reviewer need GitHub Pro (owner stays on Free for now) |
+| I7 | Branch protection, `production` environment with required reviewer, tag rules ([ci-cd.md](ci-cd.md)) | ✅ set 2026-12-05 after the repository went public |
 | I8 | Uptime monitor and alert routes ([monitoring-and-alerts.md](monitoring-and-alerts.md)) | ⏳ |
 
 ## Release rehearsal (local, done)
