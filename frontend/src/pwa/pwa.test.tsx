@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axeViolations, renderRoute } from '@/test/render'
 import { needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
 import { precacheList } from './vite-plugin'
 import { ANDROID_APK_URL, offersAndroidApp } from './android'
+import { NotConnectedScreen, isUnconnectedAppBuild } from './not-connected'
 import { server, signedOut } from '@/test/server'
 
 afterEach(() => pwaTesting.reset())
@@ -139,5 +140,20 @@ describe('Android app download link (ADR-0025)', () => {
     renderRoute('/welcome')
     await screen.findByRole('link', { name: 'Sign in' })
     expect(screen.queryByRole('link', { name: 'Get the Android app' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Android app built without a server address (ADR-0025)', () => {
+  it('is detected only in the native shell running its bundled copy', () => {
+    expect(isUnconnectedAppBuild(true, 'localhost')).toBe(true)
+    expect(isUnconnectedAppBuild(true, 'my-pc.tail1234.ts.net')).toBe(false)
+    expect(isUnconnectedAppBuild(false, 'localhost')).toBe(false)
+  })
+
+  it('says the app is not connected and how to fix it, accessibly', async () => {
+    const { container } = render(<NotConnectedScreen />)
+    expect(screen.getByRole('heading', { level: 1, name: "This app isn't connected to Life OS yet" })).toBeInTheDocument()
+    expect(screen.getByText(/download the app again from the same link/)).toBeInTheDocument()
+    expect(await axeViolations(container)).toEqual([])
   })
 })
