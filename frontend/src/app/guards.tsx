@@ -10,6 +10,8 @@ import { getLocalClient, useWorkerState, type WorkerState } from '@/local/client
 import { useMe } from '@/modules/auth/api'
 import { useLockStatus } from '@/modules/lock/api'
 import { ApiError } from '@/services/api-client'
+import { clearMemberData } from '@/services/query-client'
+import { useQueryClient } from '@tanstack/react-query'
 import { AppLayout } from '@/app/layouts/app-layout'
 
 /*
@@ -95,9 +97,16 @@ function useLockGate() {
 
 export function RequireUnlocked() {
   const { gate, lock } = useLockGate()
-  const unlocked = lock.data?.state === 'unlocked'
+  const state = lock.data?.state
+  const unlocked = state === 'unlocked'
   const me = useMe(unlocked)
   const location = useLocation()
+  const queryClient = useQueryClient()
+
+  // The worker can lock without the app asking (restart, retry). Whatever the path, no member data stays cached.
+  useEffect(() => {
+    if (state === 'locked' || state === 'no_pin') clearMemberData(queryClient)
+  }, [state, queryClient])
 
   if (gate) return gate
   if (lock.isPending) return <FullPageLoading label="Opening Life OS" />
@@ -140,9 +149,4 @@ export function RequireLockState({ state }: { state: 'no_pin' | 'locked' }) {
   return <Navigate to={safeNext(params.get('next'))} replace />
 }
 
-/** Reads the profile inside AppLayout routes; RequireUnlocked guarantees it is loaded. */
-export function useMember() {
-  const { data } = useMe()
-  if (!data) throw new Error('useMember used outside RequireUnlocked')
-  return data
-}
+export { useMember } from '@/app/member-context'

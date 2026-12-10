@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react'
-import { useLocation } from 'react-router'
+import { useEffect } from 'react'
 import { useLockNow } from './api'
 
 /**
@@ -8,11 +7,6 @@ import { useLockNow } from './api'
  */
 export function useAutoLock(minutes: number) {
   const lockNow = useLockNow()
-  const location = useLocation()
-  const here = useRef('')
-  useEffect(() => {
-    here.current = location.pathname + location.search
-  }, [location.pathname, location.search])
 
   useEffect(() => {
     const limit = minutes * 60_000
@@ -24,7 +18,10 @@ export function useAutoLock(minutes: number) {
       if (locking) return
       locking = true
       clearTimeout(timer)
-      void lockNow(here.current)
+      // The guard keeps the current page as `next`. A refused lock is reported; the next hide tries again.
+      void lockNow().then((locked) => {
+        if (!locked) locking = false
+      })
     }
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {

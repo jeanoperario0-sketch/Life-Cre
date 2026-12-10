@@ -4,14 +4,27 @@ import { ApiError } from './api-client'
 /** The on-device lock status (`GET /local/lock`). Read by the guards and the lock screens. */
 export const LOCK_QUERY_KEY = ['local', 'lock'] as const
 
+const isLockKey = (key: readonly unknown[]) => key.length === LOCK_QUERY_KEY.length && key.every((part, i) => part === LOCK_QUERY_KEY[i])
+
+/**
+ * Drops every cached response and every remembered change (their inputs can hold PINs or entries) except the
+ * lock status itself, which holds nothing personal and drives the move to the unlock screen. Every lock path calls it.
+ */
+export function clearMemberData(client: QueryClient): void {
+  client.removeQueries({ predicate: (query) => !isLockKey(query.queryKey) })
+  client.getMutationCache().clear()
+}
+
 /**
  * Server state lives only in TanStack Query, in memory (ADR-0014).
  * No persistence plugin: member data never reaches device storage (OFF-002).
- * Any request answered 423 `locked` re-reads the lock status, so the guard moves to the unlock screen.
+ * Any request answered 423 `locked` clears member data and re-reads the lock status, so the guard moves to the unlock screen.
  */
 export function createQueryClient(): QueryClient {
   const onError = (error: unknown) => {
-    if (error instanceof ApiError && error.code === 'locked') void client.invalidateQueries({ queryKey: LOCK_QUERY_KEY })
+    if (!(error instanceof ApiError && error.code === 'locked')) return
+    clearMemberData(client)
+    void client.invalidateQueries({ queryKey: LOCK_QUERY_KEY })
   }
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError }),

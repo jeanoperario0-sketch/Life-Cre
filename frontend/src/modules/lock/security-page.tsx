@@ -68,6 +68,8 @@ function ChangePinSection() {
           }
           setFormError(errorMessage(error))
         },
+        // Forget the PINs the mutation was called with.
+        onSettled: () => change.reset(),
       },
     )
   })
@@ -102,18 +104,35 @@ const minutesLabel = (m: number) => (m === 1 ? '1 minute' : `${m} minutes`)
 
 function AutoLockSection() {
   const status = useLockStatus()
-  const save = useSetAutoLock()
-  const [error, setError] = useState<string>()
-
   if (status.isPending) return <LoadingState label="Loading auto-lock" rows={1} />
   if (status.error) return <ErrorState title="Auto-lock didn't load" error={status.error} onRetry={() => void status.refetch()} />
+  return <AutoLockChoices saved={status.data.auto_lock_minutes} />
+}
 
-  const current = status.data.auto_lock_minutes
+/**
+ * The choice shows at once and stays while it saves; it goes back to the saved value only if the save fails.
+ * Never disabled while saving: disabling the focused radio would drop keyboard focus to the page.
+ */
+function AutoLockChoices({ saved }: { saved: number }) {
+  const save = useSetAutoLock()
+  const [chosen, setChosen] = useState<number | null>(null)
+  const [error, setError] = useState<string>()
+  const current = chosen ?? saved
+
   const choose = (minutes: AutoLockMinutes) => {
+    if (save.isPending || minutes === current) return
     setError(undefined)
+    setChosen(minutes)
     save.mutate(minutes, {
-      onSuccess: () => toast.success(`Auto-lock set to ${minutesLabel(minutes)}`),
-      onError: (e) => setError(errorMessage(e)),
+      // The lock status was re-read before this runs (useSetAutoLock awaits it), so the saved value is current.
+      onSuccess: () => {
+        setChosen(null)
+        toast.success(`Auto-lock set to ${minutesLabel(minutes)}`)
+      },
+      onError: (e) => {
+        setChosen(null)
+        setError(errorMessage(e))
+      },
     })
   }
 
@@ -122,7 +141,7 @@ function AutoLockSection() {
       <h2 id="auto-lock-heading" className="font-heading text-xl font-bold">
         Auto-lock
       </h2>
-      <fieldset className="grid gap-3 rounded-xl border bg-card p-4 shadow-raised" disabled={save.isPending}>
+      <fieldset className="grid gap-3 rounded-xl border bg-card p-4 shadow-raised" aria-busy={save.isPending || undefined}>
         <legend className="sr-only">Lock Life OS after it's hidden for</legend>
         <p aria-hidden className="text-muted-foreground">
           Lock Life OS after it&apos;s hidden for

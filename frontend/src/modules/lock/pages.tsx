@@ -11,7 +11,9 @@ import { FormError } from '@/components/shared/form-dialog'
 import { errorMessage } from '@/components/shared/states'
 import { ApiError } from '@/services/api-client'
 import { cn } from '@/lib/utils'
-import { useLockStatus, useSetup, useUnlock } from './api'
+import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { LOCK_QUERY_KEY, useLockStatus, useSetup, useUnlock } from './api'
 import { PinInput } from './pin-input'
 import { PIN_MISMATCH, pinSchema } from './schemas'
 import { currencyCodes, currencyLabel, defaultCurrency } from './currency'
@@ -107,6 +109,7 @@ type SetupValues = z.infer<typeof setupSchema>
 export function SetupPage() {
   const setup = useSetup()
   const unlock = useUnlock()
+  const queryClient = useQueryClient()
   const [formError, setFormError] = useState<string>()
   const [codes] = useState(currencyCodes)
   const { register, handleSubmit, setError, formState } = useForm<SetupValues>({
@@ -118,11 +121,25 @@ export function SetupPage() {
   // On success the lock status becomes unlocked and RequireLockState opens Today.
   const onSubmit = handleSubmit(async ({ display_name, currency, pin }) => {
     setFormError(undefined)
+    let setUp = false
     try {
       await setup.mutateAsync({ pin, display_name: display_name || 'You', currency })
+      setUp = true
       await unlock.mutateAsync(pin)
     } catch (error) {
+      if (setUp) {
+        // Set up but not unlocked: re-read the lock status so the guard moves on to the unlock screen.
+        toast.info('Life OS is set up. Enter your PIN to unlock it.')
+        void queryClient.invalidateQueries({ queryKey: LOCK_QUERY_KEY })
+        return
+      }
+      // useSetup re-reads the lock status on 409 already_set_up; the guard then opens unlock.
+      if (error instanceof ApiError && error.code === 'already_set_up') return
       setFormError(applyServerErrors(error, setError, ['display_name', 'currency', 'pin']))
+    } finally {
+      // Forget the PIN the mutations were called with.
+      setup.reset()
+      unlock.reset()
     }
   })
 
@@ -217,6 +234,8 @@ function UnlockForm({ initialWait }: { initialWait: number }) {
         setFocus('pin')
       },
       onError: (error) => setFormError(applyServerErrors(error, setError, ['pin'])),
+      // Forget the PIN the mutation was called with.
+      onSettled: () => unlock.reset(),
     })
   })
 

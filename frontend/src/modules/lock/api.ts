@@ -1,9 +1,9 @@
 import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { z } from 'zod'
-import { apiRequest, envelope } from '@/services/api-client'
-import { LOCK_QUERY_KEY } from '@/services/query-client'
+import { ApiError, apiRequest, envelope } from '@/services/api-client'
+import { clearMemberData, LOCK_QUERY_KEY } from '@/services/query-client'
 
 export { LOCK_QUERY_KEY }
 
@@ -37,40 +37,66 @@ export interface SetupInput {
   currency: string
 }
 
+/*
+ * PIN mutations use gcTime 0 and the pages reset them once settled: TanStack keeps a mutation's variables (here the
+ * PIN) in the MutationCache for gcTime after it ends, and this way nothing holds a PIN once the request is done.
+ */
+
+/** A 409 `already_set_up` re-reads the lock status, so the guard moves on to unlock instead of a stuck setup. */
 export function useSetup() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: SetupInput) => apiRequest('/local/lock/setup', { method: 'POST', body: input }),
+    gcTime: 0,
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'already_set_up') void queryClient.invalidateQueries({ queryKey: LOCK_QUERY_KEY })
+    },
   })
 }
 
 export function useUnlock() {
   const queryClient = useQueryClient()
   return useMutation({
+    gcTime: 0,
     mutationFn: (pin: string) =>
       apiRequest('/local/lock/unlock', { method: 'POST', body: { pin }, schema: lockStatusResponse }).then((r) => r.data),
     onSuccess: (status) => queryClient.setQueryData(LOCK_QUERY_KEY, status),
   })
 }
 
+/** One lock request; a 423 means the worker is already locked, which is what was asked. */
+const requestLock = () =>
+  apiRequest('/local/lock/lock', { method: 'POST' }).then(
+    () => true,
+    (error: unknown) => error instanceof ApiError && error.code === 'locked',
+  )
+
 /**
- * Locks now: the worker forgets the key first, then every cached response is dropped (nothing can refill the
- * cache from an unlocked worker), then the unlock screen opens. A failed lock request still clears and moves on.
+ * Locks now. Only once the worker confirms (one retry) is member data dropped and the lock status set to locked;
+ * the guard then opens the unlock screen with the current page as `next`. If the worker never confirms, nothing is
+ * cleared or hidden as if locked: the member is told and stays where they are. Resolves to whether it locked.
  */
 export function useLockNow() {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  return useCallback(
-    async (next?: string) => {
-      await apiRequest('/local/lock/lock', { method: 'POST' }).catch(() => undefined)
-      queryClient.clear()
-      await navigate(next ? `/unlock?next=${encodeURIComponent(next)}` : '/unlock', { replace: true })
-    },
-    [queryClient, navigate],
-  )
+  return useCallback(async (): Promise<boolean> => {
+    const locked = (await requestLock()) || (await requestLock())
+    if (!locked) {
+      toast.error("Couldn't lock Life OS. Try again.")
+      return false
+    }
+    clearMemberData(queryClient)
+    queryClient.setQueryData<LockStatus>(LOCK_QUERY_KEY, (old) => ({
+      state: 'locked',
+      retry_after_seconds: 0,
+      auto_lock_minutes: old?.auto_lock_minutes ?? 5,
+    }))
+    return true
+  }, [queryClient])
 }
 
 export function useChangePin() {
   return useMutation({
+    gcTime: 0,
     mutationFn: (input: { current_pin: string; new_pin: string }) => apiRequest('/local/lock/change', { method: 'POST', body: input }),
   })
 }
