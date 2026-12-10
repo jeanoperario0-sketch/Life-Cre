@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { CircleCheck, ChevronLeft, Download, RefreshCw, WifiOff } from 'lucide-react'
+import { CircleAlert, CircleCheck, ChevronLeft, CloudDownload, Download, RefreshCw, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { BrandMark } from '@/components/shared/chrome'
@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { APP_BUILD, APP_VERSION } from '@/lib/app-version'
 import { cn } from '@/lib/utils'
 import { InstallStepsDialog } from '@/pwa/install'
-import { applyUpdate, checkForUpdate, isStandalone, needsManualInstall, promptInstall, usePwa } from '@/pwa/pwa'
+import { applyUpdate, checkForUpdate, isStandalone, needsManualInstall, promptInstall, usePwa, type UpdateCheck } from '@/pwa/pwa'
 
 /** Settings → App: install Life OS, check for a new version, and see which version this is. */
 export function AppSettingsPage() {
@@ -72,12 +72,22 @@ function InstallSection() {
   )
 }
 
-type Outcome = Awaited<ReturnType<typeof checkForUpdate>>
+type Outcome = UpdateCheck
 
 const OUTCOME_TEXT: Record<Outcome, string> = {
   current: 'You have the latest version',
   available: 'A new version is ready',
+  downloading: 'A new version is downloading. Check again in a minute.',
   offline: "You're offline",
+  error: "Couldn't check for updates. Try again later.",
+}
+
+const OUTCOME_ICON: Record<Outcome, ReactNode> = {
+  current: <CircleCheck aria-hidden className="size-4 shrink-0 text-lagoon" />,
+  available: <RefreshCw aria-hidden className="size-4 shrink-0 text-lagoon" />,
+  downloading: <CloudDownload aria-hidden className="size-4 shrink-0 text-lagoon" />,
+  offline: <WifiOff aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
+  error: <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />,
 }
 
 function UpdateSection() {
@@ -115,13 +125,7 @@ function UpdateSection() {
                 outcome === 'available' ? 'border-l-4 border-lagoon bg-muted' : 'bg-muted',
               )}
             >
-              {outcome === 'offline' ? (
-                <WifiOff aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              ) : outcome === 'current' ? (
-                <CircleCheck aria-hidden className="size-4 shrink-0 text-lagoon" />
-              ) : (
-                <RefreshCw aria-hidden className="size-4 shrink-0 text-lagoon" />
-              )}
+              {OUTCOME_ICON[outcome]}
               <span className="flex-1 font-bold">{OUTCOME_TEXT[outcome]}</span>
               {outcome === 'available' ? (
                 <Button size="sm" onClick={applyUpdate}>

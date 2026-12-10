@@ -6,9 +6,16 @@
  *    works at the site root or under a sub-path such as /life-os-app/.
  *  - Only the app's own files under its base path are handled. Anything else, and version.json (the update
  *    check), goes to the network untouched and is never cached.
- *  - Navigations go to the network first and fall back to the cached index.html under the base path when
- *    offline or when the host answers with an error (a static host answers deep links such as ./today
- *    with 404).
+ *  - Navigations are cache-first: every page opens from this version's precached index.html under the base
+ *    path, online or not. The network is used only if that file is missing from the cache; a deep link such
+ *    as ./today, which a static host answers with 404, then gets the host's index.html instead.
+ *  - New versions arrive only through the service worker update (the browser or registration.update()
+ *    fetches sw.js). Serving a newer index.html from the network instead would run new code, and its
+ *    database migrations, before its files are cached, then leave the older cached code on a migrated
+ *    database.
+ *  - The precache is filled with cache: 'reload', bypassing the HTTP cache: index.html, the manifest and
+ *    icons are not hashed, and a host may let browsers keep them (GitHub Pages: 10 minutes), which could
+ *    pair an older index.html with this version's files.
  *  - Cache lookups ignore Vary: a host answering "Vary: Origin" would otherwise miss for the page's
  *    crossorigin module scripts, and the app would not open offline.
  *  - A new version waits until the member chooses "Reload" (SKIP_WAITING message).
@@ -27,13 +34,13 @@ function strategyFor(url, method, mode, origin, base) {
   return 'network'
 }
 
-/** The cached page every navigation falls back to. */
+/** The cached page every navigation opens. */
 function navigationFallback(base) {
   return `${base}index.html`
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)))
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' })))))
 })
 
 self.addEventListener('activate', (event) => {
@@ -54,12 +61,9 @@ self.addEventListener('fetch', (event) => {
   const strategy = strategyFor(new URL(request.url), request.method, request.mode, self.location.origin, BASE)
   if (strategy === 'network') return
   if (strategy === 'navigate') {
-    const shell = (otherwise) => caches.match(navigationFallback(BASE), { cacheName: CACHE, ignoreVary: true }).then((hit) => hit || otherwise)
-    event.respondWith(
-      fetch(request)
-        .then((response) => (response.status >= 400 ? shell(response) : response))
-        .catch(() => shell(Response.error())),
-    )
+    const fromHost = () =>
+      fetch(request).then((response) => (response.status >= 400 ? fetch(navigationFallback(BASE)).catch(() => response) : response))
+    event.respondWith(caches.match(navigationFallback(BASE), { cacheName: CACHE, ignoreVary: true }).then((hit) => hit || fromHost()))
     return
   }
   event.respondWith(caches.match(request, { cacheName: CACHE, ignoreVary: true }).then((hit) => hit || fetch(request)))

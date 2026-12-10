@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { axeViolations, renderRoute } from '@/test/render'
 import type { Plugin } from 'vite'
 import { APP_BUILD, APP_VERSION } from '@/lib/app-version'
-import { checkForUpdate, needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
+import { applyUpdate, checkForUpdate, needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
 import { lifeosCsp, lifeosServiceWorker, precacheList } from './vite-plugin'
 import { ANDROID_APK_URL, offersAndroidApp } from './android'
 
@@ -22,13 +22,74 @@ function workerRules(precache: string[]) {
   }
 }
 
-/** Runs the build plugin's generateBundle and returns what it emitted, by file name. */
-function emitted(plugin: Plugin, bundleFiles: string[]): Record<string, string> {
+/** Runs the build plugin's configResolved (base path, real public/) and generateBundle; returns what it emitted, by file name. */
+function emitted(plugin: Plugin, bundleFiles: string[], base = '/'): Record<string, string> {
+  ;(plugin.configResolved as (config: unknown) => void)({ base, publicDir: path.resolve(process.cwd(), 'public') })
   const out: Record<string, string> = {}
   const context = { emitFile: (file: { fileName: string; source: string }) => void (out[file.fileName] = file.source) }
   const hook = plugin.generateBundle as (this: unknown, options: unknown, bundle: Record<string, unknown>) => void
   hook.call(context, {}, Object.fromEntries(bundleFiles.map((f) => [f, {}])))
   return out
+}
+
+/** A Request stand-in that resolves relative URLs against the worker's location, as a service worker does. */
+class WorkerRequest {
+  url: string
+  cache?: string
+  mode: string
+  method = 'GET'
+  constructor(url: string, init: { cache?: string; mode?: string } = {}) {
+    this.url = new URL(url, 'https://example.github.io/life-os-app/sw.js').href
+    this.cache = init.cache
+    this.mode = init.mode ?? 'cors'
+  }
+}
+
+/**
+ * Runs the whole worker template against fake `self`, `caches` and `fetch`. `cached` holds this version's cache by
+ * absolute URL; `network` answers fetches by absolute URL (missing = offline).
+ */
+function runWorker(precache: string[], cached: Record<string, string>, network: Record<string, Response> = {}) {
+  const origin = 'https://example.github.io'
+  const listeners: Record<string, (event: unknown) => void> = {}
+  const self = {
+    location: { href: `${origin}/life-os-app/sw.js`, origin },
+    addEventListener: (type: string, fn: (event: unknown) => void) => void (listeners[type] = fn),
+    clients: { claim: async () => undefined },
+    skipWaiting: () => undefined,
+  }
+  const added: WorkerRequest[] = []
+  const urlOf = (r: string | WorkerRequest) => (typeof r === 'string' ? new URL(r, origin).href : r.url)
+  const caches = {
+    open: async () => ({ addAll: async (requests: WorkerRequest[]) => void added.push(...requests) }),
+    match: async (r: string | WorkerRequest) => (urlOf(r) in cached ? new Response(cached[urlOf(r)]) : undefined),
+    keys: async () => [],
+  }
+  const fetch = vi.fn(async (r: string | WorkerRequest) => {
+    const hit = network[urlOf(r)]
+    if (!hit) throw new TypeError('Failed to fetch')
+    return hit.clone()
+  })
+  const source = readFileSync(path.resolve(process.cwd(), 'src/pwa/sw-template.js'), 'utf8')
+    .replace("'__LIFEOS_VERSION__'", '"test"')
+    .replace('__LIFEOS_PRECACHE__', JSON.stringify(precache))
+  new Function('self', 'caches', 'fetch', 'Request', 'Response', source)(self, caches, fetch, WorkerRequest, Response)
+
+  return {
+    added,
+    fetch,
+    async install() {
+      let done: Promise<unknown> = Promise.resolve()
+      listeners.install({ waitUntil: (p: Promise<unknown>) => void (done = p) })
+      await done
+    },
+    /** Dispatches a fetch event; resolves to the response text, or null when the worker left it to the browser. */
+    async request(url: string, mode = 'cors'): Promise<string | null> {
+      let answer: Promise<Response> | null = null
+      listeners.fetch({ request: new WorkerRequest(url, { mode }), respondWith: (p: Promise<Response>) => void (answer = p) })
+      return answer ? (await answer as Response).text() : null
+    },
+  }
 }
 
 describe('service worker rules (ADR-0015, OFF-004)', () => {
@@ -62,6 +123,40 @@ describe('service worker rules (ADR-0015, OFF-004)', () => {
     for (const line of lookups) expect(line).toContain('ignoreVary: true')
   })
 
+  it('fills the precache from the network, never from the HTTP cache, so index.html always matches this version', async () => {
+    const worker = runWorker(['index.html', 'manifest.webmanifest', 'assets/index-abc.js'], {})
+    await worker.install()
+    expect(worker.added.map((r) => [r.url, r.cache])).toEqual([
+      ['https://example.github.io/life-os-app/index.html', 'reload'],
+      ['https://example.github.io/life-os-app/manifest.webmanifest', 'reload'],
+      ['https://example.github.io/life-os-app/assets/index-abc.js', 'reload'],
+    ])
+  })
+
+  it("opens every page from this version's cached index.html, without asking the network", async () => {
+    const worker = runWorker(['index.html'], { 'https://example.github.io/life-os-app/index.html': 'cached shell' }, {
+      'https://example.github.io/life-os-app/today': new Response('a newer page from the host'),
+    })
+    expect(await worker.request('https://example.github.io/life-os-app/today', 'navigate')).toBe('cached shell')
+    expect(await worker.request('https://example.github.io/life-os-app/journal/new', 'navigate')).toBe('cached shell')
+    expect(worker.fetch).not.toHaveBeenCalled()
+  })
+
+  it('goes to the network only when the shell is not cached, and answers a deep-link 404 with index.html', async () => {
+    const worker = runWorker(['index.html'], {}, {
+      'https://example.github.io/life-os-app/today': new Response('not found', { status: 404 }),
+      'https://example.github.io/life-os-app/index.html': new Response('shell from the host'),
+    })
+    expect(await worker.request('https://example.github.io/life-os-app/today', 'navigate')).toBe('shell from the host')
+    expect(await worker.request('https://example.github.io/other-app/', 'navigate')).toBeNull()
+  })
+
+  it('serves precached files from the cache', async () => {
+    const worker = runWorker(['assets/index-abc.js'], { 'https://example.github.io/life-os-app/assets/index-abc.js': 'code' })
+    expect(await worker.request('https://example.github.io/life-os-app/assets/index-abc.js')).toBe('code')
+    expect(worker.fetch).not.toHaveBeenCalled()
+  })
+
   it('precaches the app with paths relative to the worker: wasm included, no source maps, no worker, no version file', () => {
     expect(
       precacheList(['assets/a.js', 'assets/a.js.map', 'assets/sqlite3-x.wasm', 'sw.js', 'version.json', 'index.html', 'icons/icon-192.png', 'manifest.webmanifest', 'notes.txt']),
@@ -81,10 +176,21 @@ describe('service worker rules (ADR-0015, OFF-004)', () => {
 })
 
 describe('web app manifest', () => {
-  it('uses paths relative to itself, so the app installs at the site root or under a sub-path', () => {
-    const manifest = JSON.parse(readFileSync(path.resolve(process.cwd(), 'public/manifest.webmanifest'), 'utf8'))
-    expect(manifest).toMatchObject({ id: './', name: 'Life OS', start_url: './today', scope: './' })
+  /** The manifest the build emits for a base path. */
+  function builtManifest(base: string) {
+    const plugin = lifeosServiceWorker(() => ['manifest.webmanifest'], { version: '1.2.3', build: 'abc1234' })
+    return JSON.parse(emitted(plugin, [], base)['manifest.webmanifest'])
+  }
+
+  it('keeps start_url, scope and icons relative to itself, so the app installs at the root or under a sub-path', () => {
+    const manifest = builtManifest('/life-os-app/')
+    expect(manifest).toMatchObject({ name: 'Life OS', start_url: './today', scope: './' })
     for (const icon of manifest.icons) expect(icon.src).toMatch(/^icons\//)
+  })
+
+  it("gives the app its own id: the base path, not the site root shared with the owner's other apps", () => {
+    expect(builtManifest('/life-os-app/').id).toBe('/life-os-app/')
+    expect(builtManifest('/').id).toBe('/')
   })
 })
 
@@ -99,7 +205,7 @@ describe('content security policy (no member data leaves the device)', () => {
         attrs: {
           'http-equiv': 'Content-Security-Policy',
           content:
-            "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'",
+            "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; object-src 'none'",
         },
         injectTo: 'head-prepend',
       },
@@ -108,23 +214,96 @@ describe('content security policy (no member data leaves the device)', () => {
 })
 
 describe('checking for updates', () => {
-  afterEach(() => vi.restoreAllMocks())
+  type Listener = () => void
+  /** A service worker stand-in whose state the test moves along. */
+  function fakeWorker(state: ServiceWorkerState) {
+    const listeners: Listener[] = []
+    return {
+      state,
+      postMessage: vi.fn(),
+      addEventListener: (_type: string, fn: Listener) => void listeners.push(fn),
+      removeEventListener: (_type: string, fn: Listener) => void listeners.splice(listeners.indexOf(fn), 1),
+      moveTo(next: ServiceWorkerState) {
+        this.state = next
+        listeners.slice().forEach((l) => l())
+      },
+    }
+  }
+  /** A registration whose update() finds `found` (or nothing). */
+  function fakeRegistration(found: ReturnType<typeof fakeWorker> | null, onUpdate?: (worker: ReturnType<typeof fakeWorker>) => void) {
+    const registration = {
+      installing: null as ReturnType<typeof fakeWorker> | null,
+      waiting: null as ReturnType<typeof fakeWorker> | null,
+      update: vi.fn(async () => {
+        if (!found) return
+        registration.installing = found
+        onUpdate?.(found)
+      }),
+    }
+    return registration
+  }
+  const published = (version: string, build = APP_BUILD) => vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ version, build }))
+  const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    if (original) Object.defineProperty(navigator, 'serviceWorker', original)
+    else delete (navigator as { serviceWorker?: unknown }).serviceWorker
+  })
 
   it('fetches only the version file under the base path, never from the cache', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ version: APP_VERSION, build: APP_BUILD }))
+    const fetch = published(APP_VERSION)
     expect(await checkForUpdate()).toBe('current')
     expect(fetch).toHaveBeenCalledOnce()
     expect(fetch).toHaveBeenCalledWith(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store' })
   })
 
-  it('says available when the published version differs', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ version: '99.0.0', build: APP_BUILD }))
+  it('says available only once the new version has downloaded, and Reload then activates it', async () => {
+    const controllerchange: Listener[] = []
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: {}, addEventListener: (_t: string, fn: Listener) => void controllerchange.push(fn) },
+    })
+    published('99.0.0')
+    const worker = fakeWorker('installing')
+    pwaTesting.setRegistration(fakeRegistration(worker, (w) => setTimeout(() => w.moveTo('installed'), 5)))
+    expect(await checkForUpdate()).toBe('available')
+    applyUpdate()
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+  })
+
+  it('says downloading while the new version is still on its way', async () => {
+    published('99.0.0')
+    pwaTesting.setRegistration(fakeRegistration(fakeWorker('installing')))
+    expect(await checkForUpdate(20)).toBe('downloading')
+  })
+
+  it('says downloading when the published version differs but no new worker has arrived yet', async () => {
+    published('99.0.0', 'f00ba12')
+    pwaTesting.setRegistration(fakeRegistration(null))
+    expect(await checkForUpdate(20)).toBe('downloading')
+  })
+
+  it('says error when the download fails', async () => {
+    published('99.0.0')
+    pwaTesting.setRegistration(fakeRegistration(fakeWorker('installing'), (w) => setTimeout(() => w.moveTo('redundant'), 5)))
+    expect(await checkForUpdate()).toBe('error')
+  })
+
+  it('says available without waiting when an update is already waiting', async () => {
+    published(APP_VERSION)
+    pwaTesting.set({ updateReady: true })
     expect(await checkForUpdate()).toBe('available')
   })
 
   it('says offline when the version file cannot be reached', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
     expect(await checkForUpdate()).toBe('offline')
+  })
+
+  it('says error when the site answers but not with the version file', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('not found', { status: 404 }))
+    expect(await checkForUpdate()).toBe('error')
   })
 })
 

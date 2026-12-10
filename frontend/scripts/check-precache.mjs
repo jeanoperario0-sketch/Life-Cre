@@ -1,6 +1,6 @@
 // Checks a finished build (dist/) can open offline: every file the app loads is in the service worker's precache
-// list, every precache entry exists, and no entry or manifest path is absolute (the build must work under any
-// base path, e.g. /life-os-app/). Run after `npm run build`: `npm run check:precache`. Exits 1 on any problem.
+// list, every precache entry exists, no precache entry or manifest path is absolute (the build must work under any
+// base path, e.g. /life-os-app/), and the manifest id is that base path. Run after `npm run build`: `npm run check:precache`. Exits 1 on any problem.
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 
@@ -25,9 +25,13 @@ const problems = [
   ...precache.filter((f) => f.startsWith('/')).map((f) => `absolute precache path: ${f}`),
 ]
 const manifest = JSON.parse(readFileSync(path.join(dist, 'manifest.webmanifest'), 'utf8'))
-for (const value of [manifest.id, manifest.start_url, manifest.scope, ...manifest.icons.map((i) => i.src)]) {
+for (const value of [manifest.start_url, manifest.scope, ...manifest.icons.map((i) => i.src)]) {
   if (value.startsWith('/')) problems.push(`absolute manifest path: ${value}`)
 }
+// The id is the base path the page links the manifest from (e.g. /life-os-app/), never the shared site root of a sub-path build.
+const linked = readFileSync(path.join(dist, 'index.html'), 'utf8').match(/<link rel="manifest" href="([^"]*)manifest\.webmanifest"/)
+if (!linked) problems.push('index.html does not link manifest.webmanifest')
+else if (manifest.id !== linked[1]) problems.push(`manifest id ${manifest.id} is not the base path ${linked[1]}`)
 
 const kinds = (ext) => needed.filter((f) => f.endsWith(ext)).length
 console.log(

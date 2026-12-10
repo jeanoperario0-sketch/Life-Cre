@@ -70,6 +70,24 @@ describe('Settings → App', () => {
     expect(await axeViolations(container)).toEqual([])
   })
 
+  it('says a new version is downloading when it has not arrived yet', async () => {
+    const user = userEvent.setup()
+    server.use(http.get('*/version.json', () => HttpResponse.json({ version: '99.0.0', build: 'f00ba12' })))
+    pwaTesting.setRegistration({ installing: null, waiting: null, update: async () => undefined })
+    renderRoute('/settings/app')
+    await user.click(await screen.findByRole('button', { name: 'Check for updates' }))
+    expect(await screen.findByText('A new version is downloading. Check again in a minute.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument()
+  })
+
+  it("says it couldn't check when the site answers with an error", async () => {
+    const user = userEvent.setup()
+    server.use(http.get('*/version.json', () => new HttpResponse('not found', { status: 404 })))
+    renderRoute('/settings/app')
+    await user.click(await screen.findByRole('button', { name: 'Check for updates' }))
+    expect(await screen.findByText("Couldn't check for updates. Try again later.")).toBeInTheDocument()
+  })
+
   it("says you're offline when the check cannot reach the app's site", async () => {
     const user = userEvent.setup()
     server.use(http.get('*/version.json', () => HttpResponse.error()))

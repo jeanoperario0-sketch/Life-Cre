@@ -19,7 +19,9 @@ interface PwaState {
 
 let state: PwaState = { updateReady: false, installPrompt: null }
 let waiting: ServiceWorker | null = null
-let registration: ServiceWorkerRegistration | null = null
+/** The parts of a registration the update check uses (a stand-in in tests). */
+type Registration = Pick<ServiceWorkerRegistration, 'installing' | 'waiting' | 'update'>
+let registration: Registration | null = null
 const listeners = new Set<() => void>()
 
 function set(next: Partial<PwaState>) {
@@ -39,11 +41,22 @@ export function usePwa(): PwaState {
 /** Test hooks: the browser APIs below are not available in jsdom. */
 export const pwaTesting = {
   set,
+  setRegistration: (next: { installing: unknown; waiting: unknown; update: () => Promise<unknown> }) => {
+    registration = next as unknown as Registration
+  },
   reset: () => {
     waiting = null
     registration = null
     set({ updateReady: false, installPrompt: null })
   },
+}
+
+/** A downloaded new version: offer it through the update banner. The first install has no controller and needs no reload. */
+function offer(worker: ServiceWorker | null) {
+  if (worker && navigator.serviceWorker?.controller) {
+    waiting = worker
+    set({ updateReady: true })
+  }
 }
 
 export function isNativeShell(): boolean {
@@ -80,23 +93,60 @@ export function applyUpdate() {
   waiting.postMessage({ type: 'SKIP_WAITING' })
 }
 
+export type UpdateCheck = 'available' | 'downloading' | 'current' | 'offline' | 'error'
+
+/** How long "Check for updates" waits for a new version that is downloading before saying so. */
+const DOWNLOAD_WAIT_MS = 30_000
+
+/** Resolves once `worker` has finished installing ('installed'), fails ('redundant') or `ms` pass ('timeout'). */
+function settled(worker: ServiceWorker, ms: number): Promise<'installed' | 'redundant' | 'timeout'> {
+  return new Promise((resolve) => {
+    const done = (result: 'installed' | 'redundant' | 'timeout') => {
+      clearTimeout(timer)
+      worker.removeEventListener('statechange', check)
+      resolve(result)
+    }
+    const check = () => {
+      if (worker.state === 'redundant') done('redundant')
+      else if (worker.state !== 'installing' && worker.state !== 'parsed') done('installed')
+    }
+    const timer = setTimeout(() => done('timeout'), ms)
+    worker.addEventListener('statechange', check)
+    check()
+  })
+}
+
 /**
- * Settings → App "Check for updates". Fetches only `${BASE_URL}version.json`, never from a cache, and compares it
- * with this build; it also asks the service worker to look for a new version, which the update banner then offers.
- * Nothing about the member is sent.
+ * Settings → App "Check for updates". Fetches only `${BASE_URL}version.json`, never from a cache; nothing about the
+ * member is sent. 'available' means a new version has downloaded and Reload switches to it; 'downloading' means one is
+ * published but not here yet. Without a service worker (unsupported browser) a reload loads the new version directly.
  */
-export async function checkForUpdate(): Promise<'available' | 'current' | 'offline'> {
+export async function checkForUpdate(waitMs = DOWNLOAD_WAIT_MS): Promise<UpdateCheck> {
   let published: { version?: unknown; build?: unknown }
   try {
     const response = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store' })
-    if (!response.ok) return 'offline'
+    if (!response.ok) return 'error'
     published = (await response.json()) as typeof published
-  } catch {
-    return 'offline'
+  } catch (error) {
+    return error instanceof SyntaxError ? 'error' : 'offline'
   }
-  await registration?.update().catch(() => undefined)
+  if (state.updateReady) return 'available'
   const differs = published.version !== APP_VERSION || (typeof published.build === 'string' && published.build !== APP_BUILD)
-  return differs || state.updateReady ? 'available' : 'current'
+  if (!differs) return 'current'
+  if (!registration) return 'available'
+
+  try {
+    await registration.update()
+  } catch {
+    return 'error'
+  }
+  const found = registration.waiting ?? registration.installing
+  if (!found) return 'downloading'
+  const result = found === registration.waiting ? 'installed' : await settled(found, waitMs)
+  if (result === 'redundant') return 'error'
+  if (result === 'timeout') return 'downloading'
+  offer(registration.waiting ?? found)
+  return 'available'
 }
 
 export function registerPwa() {
@@ -116,13 +166,6 @@ export function registerPwa() {
       .register(`${base}sw.js`, { scope: base })
       .then((registered) => {
         registration = registered
-        const offer = (worker: ServiceWorker | null) => {
-          // Only an update: the first install has no controller and needs no reload.
-          if (worker && navigator.serviceWorker.controller) {
-            waiting = worker
-            set({ updateReady: true })
-          }
-        }
         offer(registered.waiting)
         registered.addEventListener('updatefound', () => {
           const installing = registered.installing
