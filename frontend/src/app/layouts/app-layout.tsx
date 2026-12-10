@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { BrandMark, BrandName, OfflineBanner, SkipLink, UpdateBanner } from '@/components/shared/chrome'
+import { BrandMark, BrandName, SkipLink, UpdateBanner } from '@/components/shared/chrome'
 import { AndroidAppMenuItem } from '@/pwa/android'
 import { InstallMenuItem, InstallStepsDialog } from '@/pwa/install'
 import { cn } from '@/lib/utils'
@@ -81,7 +81,6 @@ export function AppLayout({ me }: { me: Me }) {
         </nav>
 
         <div className="flex min-w-0 flex-col">
-          <OfflineBanner />
           <UpdateBanner />
           <header className="sticky top-0 z-20 flex items-center justify-between gap-3 bg-background/90 px-4 py-3 backdrop-blur sm:justify-end sm:px-8">
             <Link to="/today" className="rounded-lg sm:hidden" aria-label="Life OS, go to Today">

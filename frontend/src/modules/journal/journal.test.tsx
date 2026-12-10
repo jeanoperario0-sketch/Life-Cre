@@ -145,6 +145,25 @@ describe('Journal editor (FR-JRN-001, 005, 006, 008)', () => {
     expect(await screen.findByText(/^Draft saved · /)).toBeInTheDocument()
   })
 
+  it('autosaves the draft without a connection too: everything stays on this device', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const { calls, push } = record()
+    server.use(
+      http.put('*/api/v1/journal-drafts/:entry', async ({ request }) => {
+        await push(request)
+        return HttpResponse.json({ data: { journal_entry_id: null, entry_type: 'free', entry_date: '2026-12-02', title: null, body: 'Quiet morning', updated_at: '2026-12-02T02:42:00Z' } })
+      }),
+    )
+    renderRoute('/journal/new')
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Entry' }), { target: { value: 'Quiet morning' } })
+    await act(() => vi.advanceTimersByTimeAsync(5_500))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(await screen.findByText(/^Draft saved · /)).toBeInTheDocument()
+    expect(screen.queryByText(/offline/i)).not.toBeInTheDocument()
+    online.mockRestore()
+  })
+
   it('restores a newer draft over the saved entry and can discard it', async () => {
     const { calls, push } = record()
     server.use(

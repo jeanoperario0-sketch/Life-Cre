@@ -1,6 +1,5 @@
-import { RefreshCw, WifiOff } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useOnlineStatus } from '@/lib/use-online-status'
 import { applyUpdate, usePwa } from '@/pwa/pwa'
 import { cn } from '@/lib/utils'
 
@@ -15,20 +14,9 @@ export function SkipLink() {
   )
 }
 
-/** Offline banner (OFF-001). Text, not colour, carries the meaning. */
-export function OfflineBanner() {
-  const online = useOnlineStatus()
-  if (online) return null
-  return (
-    <div role="status" aria-live="polite" className="flex items-center gap-2 bg-foreground px-4 py-2 text-sm text-background">
-      <WifiOff aria-hidden className="size-4 shrink-0" />
-      <span>You&apos;re offline. Changes can&apos;t be saved until you reconnect.</span>
-    </div>
-  )
-}
-
 /**
- * New-version banner (ADR-0015, 05-pwa-and-capacitor.md §2.2). Same bar as the offline banner. It never
+ * New-version banner (ADR-0015, 05-pwa-and-capacitor.md §2.2). There is no offline banner: Life OS works the same
+ * without a connection, so being offline is not shown as a problem. It never
  * reloads by itself, so text a member is typing is never lost; they choose when.
  */
 export function UpdateBanner() {

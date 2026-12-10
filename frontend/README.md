@@ -6,12 +6,13 @@ React + TypeScript + Vite, Tailwind CSS v4, shadcn/ui (Radix), TanStack Query, R
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Dev server. Proxies `/api` and `/sanctum` to `LIFEOS_API_ORIGIN` (default `http://localhost:8000`) |
+| `npm run dev` | Dev server at `/`. No proxy: the app talks only to its own on-device database |
 | `npm run typecheck` | TypeScript project build (app + tests) |
 | `npm run lint` | oxlint |
 | `npm test` | Vitest component and contract tests |
 | `npm run test:e2e` | Playwright smoke tests on phone, tablet, desktop (builds and serves on port 4319). First run: `npx playwright install chromium` |
-| `npm run build` | Type check + production build |
+| `npm run build` | Type check + production build + `check:precache`. For the published sub-path: `LIFEOS_BASE=/life-os-app/ npm run build` (in Git Bash prefix `MSYS_NO_PATHCONV=1`, or the path is rewritten and the build refuses it) |
+| `npm run check:precache` | Checks `dist/`: every JS, CSS, wasm, font, icon and page is in the service worker's precache, and no precache or manifest path is absolute |
 | `npx playwright test -c playwright.browsers.config.ts --workers=2` | Same mocked suite on Firefox, WebKit (desktop and iPhone 13) and Chromium at 320 px. First run: `npx playwright install firefox webkit`. Known tooling failures: see D-32 and D-33 in `docs/architecture/13-release-qa-report.md` |
 | `npm run test:smoke` | Read-only smoke tests against a deployed environment: `SMOKE_BASE_URL` (required), `SMOKE_EMAIL` and `SMOKE_PASSWORD` (synthetic account), `SMOKE_INSECURE_TLS=1` for the local rehearsal only |
 | `npm run icons` | Render PWA icons, native icons and splash screens from `scripts/brand-icon*.svg` |
@@ -37,7 +38,7 @@ src/
 ├── app/                router, providers, guards, layouts, navigation, static pages
 ├── components/ui/      shadcn/ui primitives (generated, then adjusted for size/contrast)
 ├── components/shared/  states, form field, form dialog, page header, chrome, reminder times, Plan and Journal tabs
-├── lib/                formatting, online status, safe redirects
+├── lib/                formatting, app version, safe redirects
 ├── modules/            auth, dashboard (Today, Self-care hub), notifications,
 │                       physical-care (water, sleep, activity, meals, routines + reminders),
 │                       mental-care (focus sessions), emotional-care (mood), journal (entries, drafts, search, notes,
@@ -52,4 +53,4 @@ src/
 
 ## PWA
 
-Production builds generate `dist/sw.js` from `src/pwa/sw-template.js` (precached shell only; `/api`, `/sanctum` and health paths are never handled). Development and tests never register it, and the mocked Playwright config blocks service workers. Details: `docs/operations/pwa.md`.
+Production builds generate `dist/sw.js` from `src/pwa/sw-template.js` and `dist/version.json` (`{ version, build }`). The worker precaches every file the app needs to open offline (pages, JS including lazy routes and the database worker, CSS, `sqlite3.wasm`, fonts, icons, manifest) with paths relative to itself, so one build works at `/` or under `LIFEOS_BASE` (e.g. `/life-os-app/`). It handles only the app's own files under that base; navigations fall back to the cached `index.html` there. The built `index.html` carries a Content Security Policy (`src/pwa/vite-plugin.ts`, build only: the dev server uses inline scripts) that limits the page to its own files. Settings → App installs the app and checks `version.json` for updates. Development and tests never register the worker, and the mocked Playwright config blocks service workers. Background: `docs/operations/pwa.md` (written for the earlier server deployment).

@@ -1,24 +1,35 @@
 /* Life OS service worker (ADR-0015, docs/architecture/05-pwa-and-capacitor.md §2).
  * Generated into dist/sw.js at build time; the version and precache list below are filled in by
  * the build. Rules:
- *  - The app shell (HTML, JS, CSS, fonts, icons) is precached per build version.
- *  - /api, /sanctum and health checks are never handled or cached: member data stays off the device.
- *  - Navigations go to the network first and fall back to the cached shell when offline; the shell then
- *    shows its own "You're offline" banner.
+ *  - Everything the app needs to open offline (HTML, JS, CSS, the database worker and its wasm, fonts,
+ *    icons, manifest) is precached per build version. Paths are relative to this file, so the same build
+ *    works at the site root or under a sub-path such as /life-os-app/.
+ *  - Only the app's own files under its base path are handled. Anything else, and version.json (the update
+ *    check), goes to the network untouched and is never cached.
+ *  - Navigations go to the network first and fall back to the cached index.html under the base path when
+ *    offline or when the host answers with an error (a static host answers deep links such as ./today
+ *    with 404).
+ *  - Cache lookups ignore Vary: a host answering "Vary: Origin" would otherwise miss for the page's
+ *    crossorigin module scripts, and the app would not open offline.
  *  - A new version waits until the member chooses "Reload" (SKIP_WAITING message).
  */
 const VERSION = '__LIFEOS_VERSION__'
 const PRECACHE = __LIFEOS_PRECACHE__
 const CACHE = `lifeos-shell-${VERSION}`
-const NEVER = ['/api/', '/sanctum/', '/up', '/health/']
+/** The app's base path, e.g. "/life-os-app/": the folder this worker is served from. */
+const BASE = new URL('./', self.location.href).pathname
 
 /** Exported for tests through the build plugin; the worker uses it directly. */
-function strategyFor(url, method, mode, origin) {
-  if (method !== 'GET' || url.origin !== origin) return 'network'
-  if (NEVER.some((prefix) => url.pathname === prefix || url.pathname.startsWith(prefix))) return 'network'
+function strategyFor(url, method, mode, origin, base) {
+  if (method !== 'GET' || url.origin !== origin || !url.pathname.startsWith(base)) return 'network'
   if (mode === 'navigate') return 'navigate'
-  if (PRECACHE.includes(url.pathname)) return 'cache'
+  if (PRECACHE.includes(url.pathname.slice(base.length))) return 'cache'
   return 'network'
+}
+
+/** The cached page every navigation falls back to. */
+function navigationFallback(base) {
+  return `${base}index.html`
 }
 
 self.addEventListener('install', (event) => {
@@ -40,11 +51,16 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request
-  const strategy = strategyFor(new URL(request.url), request.method, request.mode, self.location.origin)
+  const strategy = strategyFor(new URL(request.url), request.method, request.mode, self.location.origin, BASE)
   if (strategy === 'network') return
   if (strategy === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match('/index.html', { cacheName: CACHE })))
+    const shell = (otherwise) => caches.match(navigationFallback(BASE), { cacheName: CACHE, ignoreVary: true }).then((hit) => hit || otherwise)
+    event.respondWith(
+      fetch(request)
+        .then((response) => (response.status >= 400 ? shell(response) : response))
+        .catch(() => shell(Response.error())),
+    )
     return
   }
-  event.respondWith(caches.match(request, { cacheName: CACHE }).then((hit) => hit || fetch(request)))
+  event.respondWith(caches.match(request, { cacheName: CACHE, ignoreVary: true }).then((hit) => hit || fetch(request)))
 })

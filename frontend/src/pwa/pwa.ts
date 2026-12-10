@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { APP_BUILD, APP_VERSION } from '@/lib/app-version'
 
 /**
  * Service worker registration, update flow and install prompt (ADR-0015, 05-pwa-and-capacitor.md §2).
@@ -18,6 +19,7 @@ interface PwaState {
 
 let state: PwaState = { updateReady: false, installPrompt: null }
 let waiting: ServiceWorker | null = null
+let registration: ServiceWorkerRegistration | null = null
 const listeners = new Set<() => void>()
 
 function set(next: Partial<PwaState>) {
@@ -39,6 +41,7 @@ export const pwaTesting = {
   set,
   reset: () => {
     waiting = null
+    registration = null
     set({ updateReady: false, installPrompt: null })
   },
 }
@@ -77,6 +80,25 @@ export function applyUpdate() {
   waiting.postMessage({ type: 'SKIP_WAITING' })
 }
 
+/**
+ * Settings → App "Check for updates". Fetches only `${BASE_URL}version.json`, never from a cache, and compares it
+ * with this build; it also asks the service worker to look for a new version, which the update banner then offers.
+ * Nothing about the member is sent.
+ */
+export async function checkForUpdate(): Promise<'available' | 'current' | 'offline'> {
+  let published: { version?: unknown; build?: unknown }
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store' })
+    if (!response.ok) return 'offline'
+    published = (await response.json()) as typeof published
+  } catch {
+    return 'offline'
+  }
+  await registration?.update().catch(() => undefined)
+  const differs = published.version !== APP_VERSION || (typeof published.build === 'string' && published.build !== APP_BUILD)
+  return differs || state.updateReady ? 'available' : 'current'
+}
+
 export function registerPwa() {
   if (!import.meta.env.PROD || isNativeShell()) return
 
@@ -88,9 +110,12 @@ export function registerPwa() {
 
   if (!('serviceWorker' in navigator)) return
   window.addEventListener('load', () => {
+    // The base path ("/" or "/life-os-app/"): the worker and its scope live under it.
+    const base = import.meta.env.BASE_URL
     navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
-      .then((registration) => {
+      .register(`${base}sw.js`, { scope: base })
+      .then((registered) => {
+        registration = registered
         const offer = (worker: ServiceWorker | null) => {
           // Only an update: the first install has no controller and needs no reload.
           if (worker && navigator.serviceWorker.controller) {
@@ -98,15 +123,15 @@ export function registerPwa() {
             set({ updateReady: true })
           }
         }
-        offer(registration.waiting)
-        registration.addEventListener('updatefound', () => {
-          const installing = registration.installing
+        offer(registered.waiting)
+        registered.addEventListener('updatefound', () => {
+          const installing = registered.installing
           installing?.addEventListener('statechange', () => {
             if (installing.state === 'installed') offer(installing)
           })
         })
         // Long-lived tabs check for a new version every hour.
-        window.setInterval(() => void registration.update().catch(() => undefined), 60 * 60 * 1000)
+        window.setInterval(() => void registered.update().catch(() => undefined), 60 * 60 * 1000)
       })
       .catch(() => undefined)
   })

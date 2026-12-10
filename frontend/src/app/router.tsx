@@ -72,7 +72,7 @@ export const routes: RouteObject[] = [
         path: 'notifications',
         lazy: () => import('@/modules/notifications/notifications-page').then((m) => ({ Component: m.NotificationsPage })),
       },
-      // Phase 11: Insights (FR-RPT-001), Settings → Notifications (FR-NOT-003), Security (PIN, auto-lock), Backup and data. Other settings sections are not built yet.
+      // Phase 11: Insights (FR-RPT-001), Settings → Notifications (FR-NOT-003), Security (PIN, auto-lock), Backup and data, App (install, updates, version). Other settings sections are not built yet.
       { path: 'insights', lazy: () => import('@/modules/reports/insights-page').then((m) => ({ Component: m.InsightsPage })) },
       { path: 'settings', lazy: () => import('@/modules/notifications/settings-page').then((m) => ({ Component: m.SettingsIndexPage })) },
       {
@@ -83,6 +83,7 @@ export const routes: RouteObject[] = [
         path: 'settings/backup',
         lazy: () => import('@/modules/settings/backup-page').then((m) => ({ Component: m.BackupSettingsPage })),
       },
+      { path: 'settings/app', lazy: () => import('@/modules/settings/app-page').then((m) => ({ Component: m.AppSettingsPage })) },
       {
         path: 'settings/notifications',
         lazy: () => import('@/modules/notifications/settings-page').then((m) => ({ Component: m.NotificationSettingsPage })),

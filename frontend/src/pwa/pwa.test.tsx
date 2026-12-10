@@ -1,55 +1,148 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axeViolations, renderRoute } from '@/test/render'
-import { needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
-import { precacheList } from './vite-plugin'
+import type { Plugin } from 'vite'
+import { APP_BUILD, APP_VERSION } from '@/lib/app-version'
+import { checkForUpdate, needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
+import { lifeosCsp, lifeosServiceWorker, precacheList } from './vite-plugin'
 import { ANDROID_APK_URL, offersAndroidApp } from './android'
 
 afterEach(() => pwaTesting.reset())
 
-/** The worker's routing rule, loaded from the template the build ships (src/pwa/sw-template.js). */
-function strategyFor(precache: string[]) {
+/** The worker's routing rules, loaded from the template the build ships (src/pwa/sw-template.js). */
+function workerRules(precache: string[]) {
   const source = readFileSync(path.resolve(process.cwd(), 'src/pwa/sw-template.js'), 'utf8')
   const fn = source.slice(source.indexOf('function strategyFor'), source.indexOf("self.addEventListener('install'"))
-  const never = source.match(/const NEVER = (\[[^\]]*\])/)![1]
-  return new Function('PRECACHE', `const NEVER = ${never}; ${fn}; return strategyFor`)(precache) as (
-    url: URL,
-    method: string,
-    mode: string,
-    origin: string,
-  ) => string
+  return new Function('PRECACHE', `${fn}; return { strategyFor, navigationFallback }`)(precache) as {
+    strategyFor: (url: URL, method: string, mode: string, origin: string, base: string) => string
+    navigationFallback: (base: string) => string
+  }
+}
+
+/** Runs the build plugin's generateBundle and returns what it emitted, by file name. */
+function emitted(plugin: Plugin, bundleFiles: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  const context = { emitFile: (file: { fileName: string; source: string }) => void (out[file.fileName] = file.source) }
+  const hook = plugin.generateBundle as (this: unknown, options: unknown, bundle: Record<string, unknown>) => void
+  hook.call(context, {}, Object.fromEntries(bundleFiles.map((f) => [f, {}])))
+  return out
 }
 
 describe('service worker rules (ADR-0015, OFF-004)', () => {
-  const origin = 'https://app.lifeos.example'
-  const route = strategyFor(['/index.html', '/assets/index-abc.js'])
-  const at = (path: string) => new URL(path, origin)
+  const origin = 'https://example.github.io'
+  const base = '/life-os-app/'
+  const { strategyFor, navigationFallback } = workerRules(['index.html', 'assets/index-abc.js', 'assets/sqlite3-abc.wasm'])
+  const at = (p: string) => new URL(p, origin)
 
-  it('never handles or caches API, Sanctum or health requests, so member data stays off the device', () => {
-    for (const path of ['/api/v1/journal-entries', '/api/v1/me', '/sanctum/csrf-cookie', '/up', '/health/ready']) {
-      expect(route(at(path), 'GET', 'cors', origin)).toBe('network')
-      expect(route(at(path), 'GET', 'navigate', origin)).toBe('network')
-    }
-    expect(route(at('/api/v1/expenses'), 'POST', 'cors', origin)).toBe('network')
+  it('serves the app\'s own files from the cache under the base path, navigations with a fallback', () => {
+    expect(strategyFor(at('/life-os-app/assets/index-abc.js'), 'GET', 'no-cors', origin, base)).toBe('cache')
+    expect(strategyFor(at('/life-os-app/assets/sqlite3-abc.wasm'), 'GET', 'cors', origin, base)).toBe('cache')
+    expect(strategyFor(at('/life-os-app/journal'), 'GET', 'navigate', origin, base)).toBe('navigate')
+    expect(navigationFallback(base)).toBe('/life-os-app/index.html')
+    expect(navigationFallback('/')).toBe('/index.html')
   })
 
-  it('serves shell files from the cache, navigations network-first, and leaves other sites alone', () => {
-    expect(route(at('/assets/index-abc.js'), 'GET', 'no-cors', origin)).toBe('cache')
-    expect(route(at('/journal'), 'GET', 'navigate', origin)).toBe('navigate')
-    expect(route(new URL('https://elsewhere.example/assets/index-abc.js'), 'GET', 'no-cors', origin)).toBe('network')
-    expect(route(at('/assets/not-in-this-build.js'), 'GET', 'no-cors', origin)).toBe('network')
+  it('leaves everything outside the app alone: other sites, other paths, files not in this build, writes', () => {
+    expect(strategyFor(new URL('https://elsewhere.example/life-os-app/assets/index-abc.js'), 'GET', 'no-cors', origin, base)).toBe('network')
+    expect(strategyFor(at('/assets/index-abc.js'), 'GET', 'no-cors', origin, base)).toBe('network')
+    expect(strategyFor(at('/other-app/today'), 'GET', 'navigate', origin, base)).toBe('network')
+    expect(strategyFor(at('/life-os-app/assets/not-in-this-build.js'), 'GET', 'no-cors', origin, base)).toBe('network')
+    expect(strategyFor(at('/life-os-app/version.json'), 'GET', 'cors', origin, base)).toBe('network')
+    expect(strategyFor(at('/life-os-app/assets/index-abc.js'), 'POST', 'cors', origin, base)).toBe('network')
   })
 
-  it('precaches the shell only: no source maps, no worker, nothing outside the build', () => {
-    expect(precacheList(['assets/a.js', 'assets/a.js.map', 'sw.js', 'index.html', 'icons/icon-192.png', 'manifest.webmanifest', 'notes.txt'])).toEqual([
-      '/assets/a.js',
-      '/icons/icon-192.png',
-      '/index.html',
-      '/manifest.webmanifest',
+  it('finds cached files whatever the host varies on, so crossorigin module scripts load offline', () => {
+    const source = readFileSync(path.resolve(process.cwd(), 'src/pwa/sw-template.js'), 'utf8')
+    // A host that answers with "Vary: Origin" would otherwise miss for <script type="module" crossorigin>.
+    const lookups = source.split('\n').filter((line) => line.includes('caches.match('))
+    expect(lookups).toHaveLength(2)
+    for (const line of lookups) expect(line).toContain('ignoreVary: true')
+  })
+
+  it('precaches the app with paths relative to the worker: wasm included, no source maps, no worker, no version file', () => {
+    expect(
+      precacheList(['assets/a.js', 'assets/a.js.map', 'assets/sqlite3-x.wasm', 'sw.js', 'version.json', 'index.html', 'icons/icon-192.png', 'manifest.webmanifest', 'notes.txt']),
+    ).toEqual(['assets/a.js', 'assets/sqlite3-x.wasm', 'icons/icon-192.png', 'index.html', 'manifest.webmanifest'])
+  })
+
+  it('emits sw.js with relative paths and version.json with the version and build', () => {
+    const files = emitted(lifeosServiceWorker(() => ['icons/icon-192.png', 'manifest.webmanifest'], { version: '1.2.3', build: 'abc1234' }), [
+      'assets/index-abc.js',
+      'assets/sqlite3-abc.wasm',
     ])
+    expect(JSON.parse(files['version.json'])).toEqual({ version: '1.2.3', build: 'abc1234' })
+    expect(files['sw.js']).toContain('"assets/sqlite3-abc.wasm"')
+    expect(files['sw.js']).toContain('"index.html"')
+    expect(files['sw.js']).not.toMatch(/"\/(assets|icons|index)/)
+  })
+})
+
+describe('web app manifest', () => {
+  it('uses paths relative to itself, so the app installs at the site root or under a sub-path', () => {
+    const manifest = JSON.parse(readFileSync(path.resolve(process.cwd(), 'public/manifest.webmanifest'), 'utf8'))
+    expect(manifest).toMatchObject({ id: './', name: 'Life OS', start_url: './today', scope: './' })
+    for (const icon of manifest.icons) expect(icon.src).toMatch(/^icons\//)
+  })
+})
+
+describe('content security policy (no member data leaves the device)', () => {
+  it('is added to the built page only, never in development', () => {
+    const plugin = lifeosCsp()
+    expect(plugin.apply).toBe('build')
+    const transform = plugin.transformIndexHtml as (html: string) => { tag: string; attrs: Record<string, string>; injectTo: string }[]
+    expect(transform('<html></html>')).toEqual([
+      {
+        tag: 'meta',
+        attrs: {
+          'http-equiv': 'Content-Security-Policy',
+          content:
+            "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'",
+        },
+        injectTo: 'head-prepend',
+      },
+    ])
+  })
+})
+
+describe('checking for updates', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('fetches only the version file under the base path, never from the cache', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ version: APP_VERSION, build: APP_BUILD }))
+    expect(await checkForUpdate()).toBe('current')
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledWith(`${import.meta.env.BASE_URL}version.json`, { cache: 'no-store' })
+  })
+
+  it('says available when the published version differs', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ version: '99.0.0', build: APP_BUILD }))
+    expect(await checkForUpdate()).toBe('available')
+  })
+
+  it('says offline when the version file cannot be reached', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    expect(await checkForUpdate()).toBe('offline')
+  })
+})
+
+describe('being offline', () => {
+  it('shows no banner: the app works the same without a connection', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    renderRoute('/today')
+    await screen.findByRole('heading', { level: 1 })
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+    expect(screen.queryByText(/offline/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/reconnect/i)).not.toBeInTheDocument()
+    online.mockRestore()
+    // TanStack Query's online manager heard 'offline'; tell it the connection is back for the tests that follow.
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
   })
 })
 

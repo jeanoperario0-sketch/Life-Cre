@@ -1,9 +1,8 @@
-import { act, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { Input } from '@/components/ui/input'
 import { ApiError } from '@/services/api-client'
-import { OfflineBanner } from './chrome'
 import { FormField } from './form-field'
 import { EmptyState, ErrorState, LoadingState, UnavailableNotice } from './states'
 import { axeViolations } from '@/test/render'
@@ -50,27 +49,5 @@ describe('FormField', () => {
     const input = screen.getByLabelText('Amount')
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveAccessibleDescription('In your currency. Enter an amount greater than 0, like 12.50.')
-  })
-})
-
-describe('OfflineBanner', () => {
-  it('appears when the browser goes offline and disappears when back online', () => {
-    const spy = vi.spyOn(navigator, 'onLine', 'get')
-    spy.mockReturnValue(true)
-    render(<OfflineBanner />)
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-
-    spy.mockReturnValue(false)
-    act(() => {
-      window.dispatchEvent(new Event('offline'))
-    })
-    expect(screen.getByRole('status')).toHaveTextContent("You're offline. Changes can't be saved until you reconnect.")
-
-    spy.mockReturnValue(true)
-    act(() => {
-      window.dispatchEvent(new Event('online'))
-    })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    spy.mockRestore()
   })
 })
