@@ -1,7 +1,7 @@
 import { APP_VERSION } from '@/lib/app-version'
 import { isValidPin, unwrapKeyRing, type KeyRing, type WrappedKey } from '../crypto/keys'
 import type { Database } from '../db/database'
-import { MIGRATIONS, migrate, schemaVersion, type Migration, type Snapshots } from '../db/migrations'
+import { MIGRATIONS, isSqliteFile, migrate, schemaVersion, type Migration, type Snapshots } from '../db/migrations'
 import { LocalError, isStorageFullError, noContent, ok } from '../errors'
 import type { LockService } from '../lock/lock-service'
 import type { HandlerContext, LocalRouter } from '../router'
@@ -50,7 +50,7 @@ const fieldError = (field: string, message: string) =>
   new LocalError(422, 'validation_failed', 'Some fields need attention.', { [field]: [message] })
 /** The rollback itself failed: the device may hold part of the backup. Never claims the data is unchanged. */
 const restoreIncomplete = () =>
-  new LocalError(500, 'restore_incomplete', "The restore didn't finish. Close and reopen Life OS; it will try to put your data back.")
+  new LocalError(500, 'restore_incomplete', "The restore didn't finish. Life OS is putting your data back.")
 
 /** null when `body` confirms erase with the exact word, otherwise the 422 to answer. Used by the host too. */
 export function eraseRefusal(body: unknown): LocalError | null {
@@ -94,9 +94,7 @@ export function backupFileName(now: Date): string {
 
 /** SQLite keeps `user_version` big-endian at byte 60 of the file header. null when the bytes are not SQLite. */
 function sqliteUserVersion(bytes: Uint8Array): number | null {
-  const magic = 'SQLite format 3\0'
-  if (bytes.byteLength < 100) return null
-  for (let i = 0; i < magic.length; i++) if (bytes[i] !== magic.charCodeAt(i)) return null
+  if (!isSqliteFile(bytes)) return null
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(60, false)
 }
 
@@ -191,7 +189,13 @@ export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots,
     //    If the copy cannot be saved, nothing has changed but the lock (storage full answers 507).
     lock.lock()
     const previous = db.exportBytes()
-    await importCopy.save(previous)
+    try {
+      await importCopy.save(previous)
+    } catch (error) {
+      // A save that stopped part-way may leave an empty or partial file; starts ignore it, but tidy it now.
+      await importCopy.clear().catch(() => undefined)
+      throw error
+    }
 
     // 3. Replace.
     try {
@@ -213,9 +217,12 @@ export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots,
       // 4. Done: only now may the copy go. Should deleting it fail, the import is rolled back below like any failure.
       await importCopy.clear()
     } catch (error) {
-      // Put the member's data back. The copy is deleted only after that worked; otherwise the next start uses it.
+      // Put the member's data back. Then delete migrate's pre-migration copy, which may still hold the backup's data
+      // (a start would restore it over the member's), and only then the pre-import copy. If any step fails the
+      // pre-import copy stays, and the next start puts the member's data back from it.
       try {
         db.importBytes(previous)
+        await snapshots.clear()
         await importCopy.clear()
       } catch {
         throw restoreIncomplete()

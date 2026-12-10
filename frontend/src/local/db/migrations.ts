@@ -36,6 +36,34 @@ export const MIGRATIONS: Migration[] = loadMigrations(
   import.meta.glob('./migrations/*.sql', { query: '?raw', import: 'default', eager: true }) as Record<string, string>,
 )
 
+const SQLITE_MAGIC = 'SQLite format 3\0'
+/** The smallest SQLite file: one page of the minimum page size. */
+const MIN_SQLITE_BYTES = 512
+
+/** True when `bytes` starts like an SQLite database file and is at least one page long. */
+export function isSqliteFile(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < MIN_SQLITE_BYTES) return false
+  for (let i = 0; i < SQLITE_MAGIC.length; i++) if (bytes[i] !== SQLITE_MAGIC.charCodeAt(i)) return false
+  return true
+}
+
+/**
+ * Loads a kept copy (pre-migration or pre-import). A copy that is not a database (a save that never finished
+ * leaves an empty or partial file) is treated as absent and cleared best-effort. That is safe: the live database is
+ * only replaced after a save has resolved, so an unfinished copy never stands in for data that is gone.
+ */
+export async function loadValidCopy(copy: Snapshots): Promise<Uint8Array | null> {
+  const bytes = await copy.load()
+  if (!bytes) return null
+  if (isSqliteFile(bytes)) return bytes
+  try {
+    await copy.clear()
+  } catch {
+    // Ignored again on the next load.
+  }
+  return null
+}
+
 export function schemaVersion(db: Database): number {
   return Number(db.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
 }
@@ -103,7 +131,7 @@ export async function migrate(
   snapshots: Snapshots,
   migrations: Migration[] = MIGRATIONS,
 ): Promise<MigrationOutcome> {
-  const left = await snapshots.load()
+  const left = await loadValidCopy(snapshots)
   if (left) {
     // A previous run stopped part-way through a migration: go back to the state before it.
     db.importBytes(left)

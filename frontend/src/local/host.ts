@@ -1,10 +1,10 @@
 import { DatabaseBusyError, type Database } from './db/database'
 import { eraseRefusal } from './backup/backup-service'
-import { LockService } from './lock/lock-service'
-import { migrate, type Snapshots } from './db/migrations'
+import { LockService, type LockServiceOptions } from './lock/lock-service'
+import { loadValidCopy, migrate, type Snapshots } from './db/migrations'
 import { LocalRouter } from './router'
 import { registerRoutes } from './routes'
-import { noContent, toErrorResponse, type LocalResponse } from './errors'
+import { LocalError, noContent, toErrorResponse, type LocalResponse } from './errors'
 import { UNAVAILABLE, type FromWorker, type LocalRequestMessage, type ToWorker } from './protocol'
 
 export interface HostDeps {
@@ -21,16 +21,20 @@ export interface HostDeps {
    */
   wipe: () => Promise<void>
   post: (message: FromWorker) => void
+  /** Tests only: a small PBKDF2 count for the lock service. */
+  lockOptions?: LockServiceOptions
 }
 
 /** The worker's logic, apart from the `self` wiring so tests can run it in-process. Returns the message handler. */
-export function createHost({ open, snapshots, importCopy, wipe, post }: HostDeps): (message: ToWorker) => void {
+export function createHost({ open, snapshots, importCopy, wipe, post, lockOptions }: HostDeps): (message: ToWorker) => void {
   let router = new LocalRouter()
   let db: Database | null = null
   let lock: LockService | null = null
   let starting = false
   /** The database failed to open (not busy): erase is still allowed, so the member is never stuck. */
   let failed = false
+  /** Backup imports still running. While any runs, erase and unlock wait their turn (409). */
+  let importsRunning = 0
 
   async function start() {
     if (starting) return
@@ -43,7 +47,7 @@ export function createHost({ open, snapshots, importCopy, wipe, post }: HostDeps
       const copy = importCopy()
       // An import stopped part-way: put the member's data back. The import's own pre-migration copy holds backup
       // data, so it goes before the pre-import copy; the pre-import copy goes last, once nothing can win over it.
-      const leftover = await copy.load()
+      const leftover = await loadValidCopy(copy)
       if (leftover) {
         db.importBytes(leftover)
         await snaps.clear()
@@ -51,7 +55,7 @@ export function createHost({ open, snapshots, importCopy, wipe, post }: HostDeps
       }
       const migration = await migrate(db, snaps)
       router = new LocalRouter()
-      lock = new LockService(db, () => new Date())
+      lock = new LockService(db, () => new Date(), lockOptions)
       registerRoutes(router, { db, lock, snapshots: snaps, importCopy: copy, erase: () => erase(snaps, copy) })
       const setup = db.get('SELECT 1 AS x FROM profile WHERE id = ?', ['me']) !== undefined
       post({ type: 'state', state: { kind: 'ready', migration, setup, importRestored: leftover !== null } })
@@ -107,7 +111,10 @@ export function createHost({ open, snapshots, importCopy, wipe, post }: HostDeps
     }
   }
 
-  const isErase = (req: LocalRequestMessage['req']) => req.method === 'POST' && req.path.split('?')[0]?.replace(/\/+$/, '') === '/local/erase'
+  const is = (req: LocalRequestMessage['req'], method: string, path: string) =>
+    req.method === method && req.path.split('?')[0]?.replace(/\/+$/, '') === path
+  const isErase = (req: LocalRequestMessage['req']) => is(req, 'POST', '/local/erase')
+  const restoreRunning = new LocalError(409, 'restore_running', 'A restore is running. Wait for it to finish.')
 
   void start()
 
@@ -125,6 +132,19 @@ export function createHost({ open, snapshots, importCopy, wipe, post }: HostDeps
       post({ type: 'response', id, response: UNAVAILABLE })
       return
     }
-    void router.dispatch(req, { db, now: new Date(), keys: lock?.keys() ?? null }).then((response) => post({ type: 'response', id, response }))
+    // An import replaces the database and the lock over several awaits: erasing or unlocking in between could wipe
+    // a half-restored device or install a key over data it does not belong to.
+    if (importsRunning > 0 && (isErase(req) || is(req, 'POST', '/local/lock/unlock'))) {
+      post({ type: 'response', id, response: restoreRunning.toResponse() })
+      return
+    }
+    const importing = is(req, 'POST', '/local/backup/import')
+    if (importing) importsRunning++
+    void router
+      .dispatch(req, { db, now: new Date(), keys: lock?.keys() ?? null })
+      .finally(() => {
+        if (importing) importsRunning--
+      })
+      .then((response) => post({ type: 'response', id, response }))
   }
 }
