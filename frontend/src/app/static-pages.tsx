@@ -65,16 +65,29 @@ export function WelcomePage() {
       <h1 id="page-title" tabIndex={-1} className="font-heading text-[clamp(2.5rem,8vw,3.5rem)] leading-[0.95] font-extrabold tracking-[-0.04em] outline-none">
         Your whole day, in one place.
       </h1>
-      <p className="text-lg text-muted-foreground">Routines, mood, journal and money — private to you, on every device.</p>
+      <p className="text-lg text-muted-foreground">Routines, mood, journal and money, kept on this device and locked with your PIN.</p>
       <div className="flex flex-wrap gap-3">
         <Button asChild size="lg">
-          <Link to="/sign-in">Sign in</Link>
-        </Button>
-        <Button asChild size="lg" variant="outline">
-          <Link to="/register">Create an account</Link>
+          <Link to="/today">Open Life OS</Link>
         </Button>
       </div>
       <AndroidAppLink />
+    </div>
+  )
+}
+
+/** Placeholder until erase arrives with backup (it replaces this page). */
+export function ErasePlaceholderPage() {
+  return (
+    <div className="space-y-5">
+      <h1 id="page-title" tabIndex={-1} className="font-heading text-3xl font-extrabold tracking-tight outline-none">
+        Erase Life OS
+      </h1>
+      <p>If you forget your PIN, your journal can&apos;t be recovered by anyone. Erasing removes everything on this device so you can start again.</p>
+      <UnavailableNotice title="Erase isn't built yet" description="Erase arrives with backup in the next update. Until then, your data stays on this device." />
+      <Link to="/unlock" className="inline-block font-bold underline underline-offset-2">
+        Back to unlock
+      </Link>
     </div>
   )
 }

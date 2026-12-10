@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { contractExample } from '@/test/contract'
 import { axeViolations, renderRoute } from '@/test/render'
-import { server, signedOut } from '@/test/server'
+import { locked, server } from '@/test/server'
 import type { Me } from '@/modules/auth/api'
 
 function withMe(patch: Partial<Me>) {
@@ -12,7 +12,7 @@ function withMe(patch: Partial<Me>) {
   return http.get('*/api/v1/me', () => HttpResponse.json({ ...body, data: { ...body.data, ...patch } }))
 }
 
-describe('signed-in shell', () => {
+describe('unlocked shell', () => {
   it('renders primary navigation in the approved order with the current page marked', async () => {
     renderRoute('/today')
     const rail = await screen.findByRole('navigation', { name: 'Main' })
@@ -56,11 +56,11 @@ describe('signed-in shell', () => {
     expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toHaveAttribute('href', '/notifications')
   })
 
-  it('opens the account menu by keyboard and signs out through the API', async () => {
-    let loggedOut = false
+  it('opens the account menu by keyboard and locks through the worker', async () => {
+    let lockedNow = false
     server.use(
-      http.post('*/api/v1/auth/logout', () => {
-        loggedOut = true
+      http.post('*/api/v1/local/lock/lock', () => {
+        lockedNow = true
         return new HttpResponse(null, { status: 204 })
       }),
     )
@@ -71,24 +71,27 @@ describe('signed-in shell', () => {
     await user.keyboard('{Enter}')
     const menu = await screen.findByRole('menu')
     expect(within(menu).getByRole('menuitem', { name: /Settings/ })).toBeInTheDocument()
-    server.use(signedOut)
-    await user.click(within(menu).getByRole('menuitem', { name: /Sign out/ }))
-    await waitFor(() => expect(loggedOut).toBe(true))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'))
+    expect(within(menu).queryByRole('menuitem', { name: /Sign out/ })).not.toBeInTheDocument()
+    server.use(locked)
+    await user.click(within(menu).getByRole('menuitem', { name: 'Lock' }))
+    await waitFor(() => expect(lockedNow).toBe(true))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/unlock'))
   })
 
-  it('redirects signed-out visitors to sign in and keeps the target (UI only; the API enforces access)', async () => {
-    server.use(signedOut)
+  it('shows the email line in the account menu only when the profile has one', async () => {
+    server.use(withMe({ email: null }))
+    const user = userEvent.setup()
+    renderRoute('/today')
+    await user.click(await screen.findByRole('button', { name: 'Account menu for Rin' }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).queryByText('rin@example.test')).not.toBeInTheDocument()
+  })
+
+  it('sends a locked device to unlock and keeps the target (UI only; the worker enforces the lock)', async () => {
+    server.use(locked)
     const { router } = renderRoute('/notifications')
-    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/unlock'))
     expect(router.state.location.search).toBe('?next=%2Fnotifications')
-  })
-
-  it('sends unverified accounts to the verify-email page', async () => {
-    server.use(withMe({ email_verified: false, state: 'pending_verification' }))
-    const { router } = renderRoute('/today')
-    await waitFor(() => expect(router.state.location.pathname).toBe('/verify-email'))
-    expect(await screen.findByRole('heading', { name: 'Check your inbox' })).toBeInTheDocument()
   })
 
   it('opens Money as a built area (Phase 10), not an unavailable notice', async () => {

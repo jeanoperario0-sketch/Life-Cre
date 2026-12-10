@@ -7,7 +7,6 @@ import { axeViolations, renderRoute } from '@/test/render'
 import { needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
 import { precacheList } from './vite-plugin'
 import { ANDROID_APK_URL, offersAndroidApp } from './android'
-import { server, signedOut } from '@/test/server'
 
 afterEach(() => pwaTesting.reset())
 
@@ -119,14 +118,12 @@ describe('Android app download link (ADR-0025)', () => {
 
   it('shows Get the Android app on the welcome page and in the account menu on Android', async () => {
     const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(android)
-    server.use(signedOut)
     const welcome = renderRoute('/welcome')
     const link = await screen.findByRole('link', { name: 'Get the Android app' })
     expect(link).toHaveAttribute('href', ANDROID_APK_URL)
     expect(await axeViolations(welcome.container)).toEqual([])
     welcome.unmount()
 
-    server.resetHandlers()
     const user = userEvent.setup()
     renderRoute('/today')
     await user.click(await screen.findByRole('button', { name: 'Account menu for Rin' }))
@@ -135,9 +132,8 @@ describe('Android app download link (ADR-0025)', () => {
   })
 
   it('is hidden on desktop browsers', async () => {
-    server.use(signedOut)
     renderRoute('/welcome')
-    await screen.findByRole('link', { name: 'Sign in' })
+    await screen.findByRole('link', { name: 'Open Life OS' })
     expect(screen.queryByRole('link', { name: 'Get the Android app' })).not.toBeInTheDocument()
   })
 })

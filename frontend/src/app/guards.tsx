@@ -1,63 +1,148 @@
+import { useEffect, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
+import { CircleAlert, Copy } from 'lucide-react'
+import { toast } from 'sonner'
 import { safeNext } from '@/lib/safe-next'
+import { Button } from '@/components/ui/button'
+import { BrandName } from '@/components/shared/chrome'
 import { ErrorState, LoadingState } from '@/components/shared/states'
+import { getLocalClient, useWorkerState, type WorkerState } from '@/local/client'
 import { useMe } from '@/modules/auth/api'
+import { useLockStatus } from '@/modules/lock/api'
+import { ApiError } from '@/services/api-client'
 import { AppLayout } from '@/app/layouts/app-layout'
 
 /*
- * Route guards decide what to SHOW. They are not security: the API enforces
- * authentication, verification state and record ownership on every request (ADR-0004).
+ * Route guards decide what to SHOW. The worker enforces the lock: every route but the lock screens answers
+ * 423 `locked` until the PIN has unlocked the key (src/local/handlers/foundation.ts).
  */
 
-function FullPageLoading() {
+export const RESTORED_NOTICE = "An update couldn't finish, so Life OS went back to your data from before the update."
+
+function FullPageLoading({ label }: { label: string }) {
   return (
     <div className="mx-auto max-w-md p-8">
-      <LoadingState label="Loading your account" />
+      <LoadingState label={label} />
     </div>
   )
 }
 
-export function RequireMember() {
-  const { data: me, isPending, error, refetch } = useMe()
+/** Worker problems shown before any page: centred, with the brand, so the app never looks broken. */
+function WorkerScreen({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <div className="mx-auto grid max-w-md gap-6 px-4 py-10">
+      <BrandName />
+      <div role="alert" className="grid gap-3 rounded-xl bg-card p-6 shadow-raised">
+        {icon}
+        <h1 id="page-title" tabIndex={-1} className="font-heading text-2xl font-extrabold tracking-tight outline-none">
+          {title}
+        </h1>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+const retry = () => getLocalClient()?.retry()
+
+/** What to show for a worker that is not ready; null once it is. */
+function workerGate(worker: WorkerState): ReactNode {
+  if (worker.kind === 'starting') return <FullPageLoading label="Opening Life OS" />
+  if (worker.kind === 'busy') {
+    return (
+      <WorkerScreen icon={<Copy aria-hidden className="size-6 text-muted-foreground" />} title="Life OS is open in another tab or window">
+        <p className="text-muted-foreground">Close it there, then retry here.</p>
+        <div>
+          <Button onClick={retry}>Retry</Button>
+        </div>
+      </WorkerScreen>
+    )
+  }
+  if (worker.kind === 'failed') {
+    return (
+      <WorkerScreen icon={<CircleAlert aria-hidden className="size-6 text-destructive" />} title="Life OS didn't open">
+        <p>{worker.message}</p>
+        <div>
+          <Button onClick={retry}>Retry</Button>
+        </div>
+      </WorkerScreen>
+    )
+  }
+  return null
+}
+
+const noticed = new WeakSet<object>()
+
+/** Once per app start (per worker client): says when a failed update put the data back as it was. */
+function useRestoredNotice(worker: WorkerState) {
+  const restored = worker.kind === 'ready' && worker.migration.status === 'restored'
+  useEffect(() => {
+    const client = getLocalClient()
+    if (!restored || !client || noticed.has(client)) return
+    noticed.add(client)
+    toast.info(RESTORED_NOTICE, { duration: Infinity, closeButton: true })
+  }, [restored])
+}
+
+/** Worker ready + lock status; the shared start of both guards. */
+function useLockGate() {
+  const worker = useWorkerState()
+  useRestoredNotice(worker)
+  const ready = worker.kind === 'ready'
+  const lock = useLockStatus(ready)
+  return { gate: workerGate(worker), lock }
+}
+
+export function RequireUnlocked() {
+  const { gate, lock } = useLockGate()
+  const unlocked = lock.data?.state === 'unlocked'
+  const me = useMe(unlocked)
   const location = useLocation()
 
-  if (isPending) return <FullPageLoading />
-  if (error) {
+  if (gate) return gate
+  if (lock.isPending) return <FullPageLoading label="Opening Life OS" />
+  if (lock.error) {
     return (
       <div className="mx-auto max-w-md p-8">
-        <ErrorState title="We couldn't load your account" error={error} onRetry={() => void refetch()} />
+        <ErrorState title="Life OS didn't open" error={lock.error} onRetry={() => void lock.refetch()} />
       </div>
     )
   }
-  if (!me) {
-    const next = encodeURIComponent(location.pathname + location.search)
-    return <Navigate to={`/sign-in?next=${next}`} replace />
+  if (lock.data.state === 'no_pin') return <Navigate to="/setup" replace />
+  if (lock.data.state === 'locked') {
+    return <Navigate to={`/unlock?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
   }
-  if (!me.email_verified) return <Navigate to="/verify-email" replace />
-  return <AppLayout me={me} />
+  // A 423 here means the worker locked meanwhile; the lock status is being re-read and will redirect.
+  if (me.isPending || (me.error instanceof ApiError && me.error.code === 'locked')) return <FullPageLoading label="Loading your profile" />
+  if (me.error || !me.data) {
+    return (
+      <div className="mx-auto max-w-md p-8">
+        <ErrorState title="We couldn't load your profile" error={me.error} onRetry={() => void me.refetch()} />
+      </div>
+    )
+  }
+  return <AppLayout me={me.data} />
 }
 
-export function RequireGuest() {
-  const { data: me, isPending } = useMe()
+/** The setup and unlock screens: each shows only in its own lock state, otherwise sends the member on. */
+export function RequireLockState({ state }: { state: 'no_pin' | 'locked' }) {
+  const { gate, lock } = useLockGate()
   const [params] = useSearchParams()
-  if (isPending) return <FullPageLoading />
-  if (me?.email_verified) return <Navigate to={safeNext(params.get('next'))} replace />
-  if (me && !me.email_verified) return <Navigate to="/verify-email" replace />
-  return <Outlet />
+  const location = useLocation()
+
+  if (gate) return gate
+  if (lock.isPending) return <FullPageLoading label="Opening Life OS" />
+  if (lock.error) return <ErrorState title="Life OS didn't open" error={lock.error} onRetry={() => void lock.refetch()} />
+  const current = lock.data.state
+  if (current === state) return <Outlet />
+  if (current === 'no_pin') return <Navigate to="/setup" replace />
+  if (current === 'locked') return <Navigate to={`/unlock${location.search}`} replace />
+  return <Navigate to={safeNext(params.get('next'))} replace />
 }
 
-/** Only for signed-in, unverified accounts. */
-export function RequireUnverified() {
-  const { data: me, isPending } = useMe()
-  if (isPending) return <FullPageLoading />
-  if (!me) return <Navigate to="/sign-in" replace />
-  if (me.email_verified) return <Navigate to="/today" replace />
-  return <Outlet />
-}
-
-/** Reads the signed-in account inside AppLayout routes; RequireMember guarantees it exists. */
+/** Reads the profile inside AppLayout routes; RequireUnlocked guarantees it is loaded. */
 export function useMember() {
   const { data } = useMe()
-  if (!data) throw new Error('useMember used outside RequireMember')
+  if (!data) throw new Error('useMember used outside RequireUnlocked')
   return data
 }
