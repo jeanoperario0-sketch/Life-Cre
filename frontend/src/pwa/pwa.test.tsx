@@ -480,36 +480,36 @@ describe('installing the app (PL-04, PL-05)', () => {
   })
 })
 
-describe('Android app download link (ADR-0025)', () => {
+describe('Android app download link (ADR-0025, retired by ADR-0027)', () => {
   const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36'
+  const apk = 'https://example.test/life-os.apk'
 
-  it('is offered only in Android browsers, not in the installed app, the home-screen copy, or other systems', () => {
-    expect(offersAndroidApp({ userAgent: android }, false, false)).toBe(true)
-    expect(offersAndroidApp({ userAgent: android }, true, false)).toBe(false)
-    expect(offersAndroidApp({ userAgent: android }, false, true)).toBe(false)
-    expect(offersAndroidApp({ userAgent: android }, false, false, '')).toBe(false)
-    expect(offersAndroidApp({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1' }, false, false)).toBe(false)
-    expect(offersAndroidApp({ userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140' }, false, false)).toBe(false)
+  it('has no download address in this build, so the link is never offered', () => {
+    expect(ANDROID_APK_URL).toBe('')
+    expect(offersAndroidApp({ userAgent: android }, false, false)).toBe(false)
   })
 
-  it('shows Get the Android app on the welcome page and in the account menu on Android', async () => {
+  it('would be offered only in Android browsers, not in the installed app, the home-screen copy, or other systems', () => {
+    expect(offersAndroidApp({ userAgent: android }, false, false, apk)).toBe(true)
+    expect(offersAndroidApp({ userAgent: android }, true, false, apk)).toBe(false)
+    expect(offersAndroidApp({ userAgent: android }, false, true, apk)).toBe(false)
+    expect(offersAndroidApp({ userAgent: android }, false, false, '')).toBe(false)
+    expect(offersAndroidApp({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1' }, false, false, apk)).toBe(false)
+    expect(offersAndroidApp({ userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140' }, false, false, apk)).toBe(false)
+  })
+
+  it('is absent on the welcome page and in the account menu, even on Android', async () => {
     const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(android)
     const welcome = renderRoute('/welcome')
-    const link = await screen.findByRole('link', { name: 'Get the Android app' })
-    expect(link).toHaveAttribute('href', ANDROID_APK_URL)
-    expect(await axeViolations(welcome.container)).toEqual([])
+    await screen.findByRole('link', { name: 'Open Life OS' })
+    expect(screen.queryByRole('link', { name: 'Get the Android app' })).not.toBeInTheDocument()
     welcome.unmount()
 
     const user = userEvent.setup()
     renderRoute('/today')
     await user.click(await screen.findByRole('button', { name: 'Account menu for Rin' }))
-    expect(await screen.findByRole('menuitem', { name: 'Get the Android app' })).toHaveAttribute('href', ANDROID_APK_URL)
+    await screen.findByRole('menu')
+    expect(screen.queryByRole('menuitem', { name: 'Get the Android app' })).not.toBeInTheDocument()
     ua.mockRestore()
-  })
-
-  it('is hidden on desktop browsers', async () => {
-    renderRoute('/welcome')
-    await screen.findByRole('link', { name: 'Open Life OS' })
-    expect(screen.queryByRole('link', { name: 'Get the Android app' })).not.toBeInTheDocument()
   })
 })

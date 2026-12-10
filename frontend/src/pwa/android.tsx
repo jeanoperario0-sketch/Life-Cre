@@ -4,12 +4,11 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { isNativeShell, isStandalone } from './pwa'
 
 /**
- * Download link for the Android app (ADR-0025). Points at the APK on the "android-latest" release; a build can
- * override it with VITE_LIFEOS_APK_URL, or hide the link with an empty value.
+ * Download link for the Android app (ADR-0025). The APK is retired (ADR-0027): Life OS is installed from the browser,
+ * so this build has no address and the link never shows. The component is removed in Plan 7. A build could still set
+ * VITE_LIFEOS_APK_URL, but the published site must not: it would point at a retired file.
  */
-export const ANDROID_APK_URL: string =
-  (import.meta.env.VITE_LIFEOS_APK_URL as string | undefined) ??
-  'https://github.com/jeanoperario0-sketch/Life-Cre/releases/download/android-latest/life-os.apk'
+export const ANDROID_APK_URL: string = (import.meta.env.VITE_LIFEOS_APK_URL as string | undefined) ?? ''
 
 /** Only Android browsers outside the installed app or home-screen copy get the link. */
 export function offersAndroidApp(

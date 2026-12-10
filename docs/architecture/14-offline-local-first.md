@@ -191,7 +191,7 @@ extend them.
 |---|---|
 | `backend/` (Laravel), `infrastructure/`, `docker-compose.yml`, `scripts/home-server.sh`, `scripts/release-rehearsal.sh` | Not run or deployed. The rules in `backend/app/Domain/*` and their Pest tests are the source for porting each module (Plans 2–6) |
 | `.github/actions/smoke`, `.github/workflows/release.yml` | Refer to the retired server deployment; removed in Plan 7 |
-| `.github/workflows/android-apk.yml`, `frontend/android`, `frontend/ios`, the "Get the Android app" menu link | Refer to the retired APK; removed or retired in Plan 7 |
+| `.github/workflows/android-apk.yml`, `frontend/android`, `frontend/ios`, the "Get the Android app" link component | Refer to the retired APK; removed or retired in Plan 7. The link has no address in this build (`ANDROID_APK_URL` is empty), so it never shows and the built files name no private repository |
 | `docs/operations/` (deployment, home server, mobile, runbooks, go/no-go) | Describe the retired server runtime (ADR-0024..0026); `docs/operations/pwa.md` is updated for this design |
 | `docs/api/openapi.yaml` | No longer a server contract; the shape reference for the local handlers |
 
