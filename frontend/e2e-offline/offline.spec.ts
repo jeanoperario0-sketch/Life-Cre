@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type ConsoleMessage, type Page, type Worker } from '@playwright/test'
 
 /*
@@ -198,6 +199,56 @@ test('second tab: shows that Life OS is open elsewhere, and Retry opens it once 
   await expect(second.getByRole('button', { name: 'Retry' })).toBeVisible()
 
   await page.close()
-  await second.getByRole('button', { name: 'Retry' }).click()
-  await expect(second.getByRole('heading', { name: 'Unlock Life OS' })).toBeVisible()
+  // The closed tab's worker lets go of the database a moment after the page closes: Retry until it opens.
+  await expect(async () => {
+    const retry = second.getByRole('button', { name: 'Retry' })
+    if (await retry.isVisible()) await retry.click()
+    await expect(second.getByRole('heading', { name: 'Unlock Life OS' })).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+})
+
+/*
+ * Accessibility, at the narrowest phone width (320 px): the same rule set the retired online suite used
+ * (axe, WCAG 2.0/2.1 A and AA plus WCAG 2.2 AA tags, serious and critical findings), and no sideways scrolling.
+ */
+const NARROW = { width: 320, height: 720 }
+
+async function expectAccessibleAndFits(page: Page, screen: string) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow, `${screen}: page scrolls horizontally`).toBeLessThanOrEqual(0)
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  const serious = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+  expect(serious.map((v) => `${screen}: ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+}
+
+test('accessible at 320 px: setup, unlock, Today, Backup and data, App, Erase and the busy screen', async ({ page, context }) => {
+  await page.setViewportSize(NARROW)
+  await page.goto(BASE)
+  await expect(page.getByRole('heading', { name: 'Set up Life OS' })).toBeVisible()
+  await expectAccessibleAndFits(page, 'setup')
+  await setUp(page, { name: NAME, pin: PIN })
+  await expectAccessibleAndFits(page, 'Today')
+
+  await page.goto(`${BASE}settings/backup`)
+  await expect(page.getByRole('heading', { name: 'Unlock Life OS' })).toBeVisible()
+  await expectAccessibleAndFits(page, 'unlock')
+  await unlock(page, PIN)
+  await expect(page.getByRole('heading', { level: 1, name: 'Backup and data' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Download backup' })).toBeVisible()
+  await expectAccessibleAndFits(page, 'Backup and data')
+
+  await page.goto(`${BASE}settings/app`)
+  await unlock(page, PIN)
+  await expect(page.getByRole('heading', { level: 1, name: 'App' })).toBeVisible()
+  await expectAccessibleAndFits(page, 'App')
+
+  await page.goto(`${BASE}erase`)
+  await expect(page.getByRole('heading', { name: 'Erase Life OS' })).toBeVisible()
+  await expectAccessibleAndFits(page, 'Erase')
+
+  const second = await context.newPage()
+  await second.setViewportSize(NARROW)
+  await second.goto(BASE)
+  await expect(second.getByRole('heading', { name: 'Life OS is open in another tab or window' })).toBeVisible()
+  await expectAccessibleAndFits(second, 'busy (second tab)')
 })
