@@ -172,8 +172,9 @@ Route guards (`app/guards.tsx`) only decide what to show. The API enforces authe
 | Component and page behaviour | Vitest + Testing Library + MSW (responses from `docs/api/openapi.yaml` examples) | `npm test` |
 | Contract agreement | Every OpenAPI example parsed by the frontend Zod schemas | `src/test/contract.test.ts` |
 | Accessibility (structure, names, ARIA) | axe-core in jsdom (contrast disabled there) | Shell, sign-in, state components |
-| Navigation smoke, keyboard, contrast, reflow | Playwright + `@axe-core/playwright` on phone (Pixel 7), tablet (820 × 1180), desktop (1440 × 900), light and dark | `npm run test:e2e` |
-| No horizontal scroll | Playwright: `scrollWidth ≤ innerWidth` on every primary page | `e2e/navigation.spec.ts` |
+| Built app end to end: setup, unlock, offline open, backup, erase, second tab, no outside requests, no console errors or CSP violations | Playwright, Chromium desktop | `npm run test:offline` (`e2e-offline/`) |
+
+The mocked-API Playwright suite that checked keyboard, contrast and reflow with `@axe-core/playwright` on phone, tablet and desktop (`e2e/navigation.spec.ts`) was retired with the offline foundation; those checks have no browser-level replacement yet.
 
 ## 7. Copy rules
 
