@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPoolBusyError, openMemoryDatabase, removeAllEntries } from './database'
+import { isPoolBusyError, OPFS_POOL_OPTIONS, openMemoryDatabase, removeAllEntries } from './database'
 
 describe('memory database', () => {
   it('stores and reads rows', async () => {
@@ -91,6 +91,17 @@ describe('isPoolBusyError', () => {
     expect(isPoolBusyError(named('QuotaExceededError'))).toBe(false)
     expect(isPoolBusyError(new Error('boom'))).toBe(false)
     expect(isPoolBusyError('NoModificationAllowedError')).toBe(false)
+  })
+})
+
+describe('OPFS pool options', () => {
+  // A second tab is an expected state, not an error: the pool must not print its busy failure to the console
+  // (seen in the real browser, e2e-offline "second tab"). Errors still reach the host as exceptions.
+  it('turns off the pool\'s own console logging', () => {
+    expect(OPFS_POOL_OPTIONS.verbosity).toBe(0)
+  })
+  it('keeps the member\'s data when the pool fails to start', () => {
+    expect(OPFS_POOL_OPTIONS.preserveOnInitFailure).toBe(true)
   })
 })
 

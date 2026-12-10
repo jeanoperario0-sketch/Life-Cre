@@ -137,8 +137,15 @@ export function isPoolBusyError(error: unknown): boolean {
 /**
  * `preserveOnInitFailure`: without it sqlite-wasm deletes the whole pool directory (the member's database) when
  * init fails for any reason. `forceReinitIfPreviouslyFailed`: lets a later attempt in the same worker try again.
+ * `verbosity: 0`: the pool never writes to the console. Its errors still reach the host as exceptions, which shows
+ * them as states ("open in another tab", "didn't open"); logged, a second tab printed a console error every start.
  */
-export const OPFS_POOL_OPTIONS = { name: 'lifeos', preserveOnInitFailure: true, forceReinitIfPreviouslyFailed: true } as const
+export const OPFS_POOL_OPTIONS = {
+  name: 'lifeos',
+  preserveOnInitFailure: true,
+  forceReinitIfPreviouslyFailed: true,
+  verbosity: 0,
+} as const
 
 /** The pool's OPFS directory: sqlite-wasm's default, '.' + the pool name. */
 export const OPFS_POOL_DIRECTORY = `.${OPFS_POOL_OPTIONS.name}`
