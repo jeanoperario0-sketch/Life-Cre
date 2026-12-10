@@ -20,7 +20,7 @@ screens are not backed by local data.
 ```mermaid
 flowchart LR
     ui["Page (React)<br/>TanStack Query hooks<br/>apiRequest()"] -- "method + path + body<br/>(postMessage)" --> worker["Database worker<br/>local handlers<br/>lock service, key ring"]
-    worker --> opfs[("OPFS, opfs-sahpool<br/>/lifeos.sqlite3<br/>pre-migration.sqlite3<br/>pre-import.sqlite3")]
+    worker --> opfs[("OPFS, folder life-os/<br/>database/ (opfs-sahpool pool)<br/>pre-migration.sqlite3<br/>pre-import.sqlite3")]
     sw["Service worker<br/>precache of this version"] -. "app files only" .-> ui
     pages["GitHub Pages<br/>/life-os-app/"] -. "new versions, version.json<br/>(online only)" .-> sw
 ```
@@ -32,9 +32,40 @@ flowchart LR
 - Migrations (`frontend/src/local/db/migrations/NNNN_name.sql`, numbered without gaps, version kept in
   `PRAGMA user_version`) run at start inside a transaction, after the database is copied to
   `pre-migration.sqlite3`. A failed or interrupted migration puts the copy back on the next start, and the app says so.
-- A write that runs out of space (`SQLITE_FULL` or a quota error) answers `507 storage_full` and rolls back.
+- A write that runs out of space answers `507 storage_full` and rolls back. That covers `SQLITE_FULL`,
+  `SQLITE_IOERR_WRITE`, `SQLITE_IOERR_FSYNC`, `SQLITE_IOERR_TRUNCATE` and a browser `QuotaExceededError`. The
+  `opfs-sahpool` VFS reports a full device as a plain `SQLITE_IOERR` and keeps the browser's error to itself, so the
+  worker notes a `QuotaExceededError` thrown by a file write and attaches it to the failed statement
+  (`frontend/src/local/db/database.ts`). Any other disk error stays `500 local_error`.
 - Nothing is sent over the network but requests for the app's own files. The built page's Content Security Policy
   sets `connect-src 'self'`.
+- **One folder in OPFS.** Every Life OS file is in the OPFS folder `life-os/`: the pool in `life-os/database/`, and
+  `life-os/pre-migration.sqlite3` and `life-os/pre-import.sqlite3`. Erase removes `life-os/` and nothing else. The
+  only thing Life OS cannot keep inside it is `opfs-sahpool`'s own start-up check, which creates and at once removes a
+  `.opfs-sahpool-sync-check-*` file in the OPFS root. No Life OS data exists on any device under the earlier layout
+  (files in the OPFS root, pool in `.lifeos/`): the app has not been published, so no layout migration is needed.
+
+### 1.1 Shared origin
+
+GitHub Pages serves every app published from one account under one origin, `https://jeanoperario0-sketch.github.io`.
+The owner's Neja App (`/neja-app/`) is already there, so Life OS at `/life-os-app/` shares its origin:
+
+- OPFS, IndexedDB, `localStorage` and the Cache Storage are per origin, not per path. **A script of any other app on
+  the same origin can read, change or delete Life OS's storage and caches**, including the unencrypted records the
+  lock does not cover (ADR-0027 accepted risk). The service-worker scopes keep the apps' page loads apart, not their
+  storage.
+- Neja App's update flow deletes every cache (`caches.keys()`) and posts `SKIP_WAITING` to every waiting
+  registration. Life OS guards against both:
+  - Its service worker refills its precache when a request under `/life-os-app/` misses because this version's cache
+    is gone. The request is answered from the network as usual; the refill fetches only the app's own files with
+    `cache: 'reload'`. A refill that fails (offline) leaves no empty cache, so the next miss tries again.
+  - It takes `SKIP_WAITING` only from a client whose URL is under its own scope.
+  - Its OPFS files are all in `life-os/` (above), and erase removes only that folder.
+- These lower the risk from other apps' code doing ordinary things. They do not stop a script on the same origin
+  that sets out to read Life OS's data. Only a dedicated origin isolates Life OS fully: a Pages site of its own
+  account or organisation (`<name>.github.io` as the root site), or a custom domain. Choosing one is an owner
+  decision, best made before the first publish (after it, moving the data needs a backup and restore). A custom
+  domain is configured with a `CNAME` file in the published repository; `publish-site.mjs` already keeps `CNAME`.
 
 ## 2. Lock rules
 
@@ -117,7 +148,9 @@ Code: `frontend/src/pwa/sw-template.js`, `vite-plugin.ts`, `pwa.ts`; Settings โ
   Check for updates, which fetches `version.json` (`{ version, build }`) with `cache: 'no-store'` and sends nothing
   about the member. All of these need the device to be online.
 - A downloaded version waits. The banner says "A new version of Life OS is ready. Save what you're writing, then
-  reload." and the new version is applied only when the member chooses **Reload**.
+  reload." The new version is applied when the member chooses **Reload**, or once every Life OS window is closed
+  (the browser activates it at the next start). `SKIP_WAITING` is taken only from a Life OS page (ยง1.1).
+- If another app on the origin deleted this version's cache, the worker refills it on the next miss (ยง1.1).
 - **Newer data.** If the database was written by a newer version than the running copy, the worker opens nothing and
   the app shows "This copy of Life OS is older than your data. Reload to update." Reload there activates the newer
   version (already downloaded, or fetched then); a plain reload would open the cached older copy again.
@@ -134,7 +167,7 @@ Code: `frontend/src/pwa/sw-template.js`, `vite-plugin.ts`, `pwa.ts`; Settings โ
    `/life-os-app/today`, before the service worker is installed) with `404.html`, which then opens the app. It is
    written after the precache check; the service worker never needs it. Writes `dist/.nojekyll`.
 5. Clones `jeanoperario0-sketch/life-os-app` (depth 1) into a temporary folder, replaces every file except `.git`,
-   `README.md` and `.nojekyll`, commits `Publish Life OS <version> (build <commit>)` with the values from
+   `README.md`, `.nojekyll` and `CNAME` (kept should a custom domain ever be set, ยง1.1), commits `Publish Life OS <version> (build <commit>)` with the values from
    `dist/version.json`, and pushes to `main` without force. Nothing is pushed when the build is unchanged.
 
 `npm run publish:site -- --dry-run` does steps 2 to 4 (warning instead of refusing on a dirty tree), lists the files
@@ -161,5 +194,6 @@ extend them.
 | What | Where |
 |---|---|
 | Handlers, lock, keys, delay rule and clock reset, migrations and rollback, backup format and round trip, import refusals, erase | Vitest, `frontend/src/local/**/*.test.ts` (`npm test`) |
-| Service worker routing, update check, install | Vitest, `frontend/src/pwa/pwa.test.tsx` |
+| The real `opfs-sahpool` pool on an in-memory OPFS: the `life-os/` layout, erase leaving other apps' files, a full device on a real `INSERT` | Vitest, `frontend/src/local/db/opfs-pool.test.ts` (`src/test/fake-opfs.ts`) |
+| Service worker routing, precache refill, `SKIP_WAITING` scope, update check, install | Vitest, `frontend/src/pwa/pwa.test.tsx` |
 | The built app under `/life-os-app/`: setup, unlock, offline open, backup download, erase and restore, a second tab, no outside requests, no console errors or CSP violations | Playwright, `frontend/e2e-offline/` (`npm run test:offline`) |

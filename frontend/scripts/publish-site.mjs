@@ -24,8 +24,11 @@ const SITE_REPO = 'https://github.com/jeanoperario0-sketch/life-os-app.git'
 const SITE_URL = 'https://jeanoperario0-sketch.github.io/life-os-app/'
 /** The path the site is served under; must match SITE_URL. */
 const BASE = '/life-os-app/'
-/** Files of the public repository that are not part of the build and are kept as they are. */
-const KEEP = new Set(['.git', 'README.md', '.nojekyll'])
+/**
+ * Files of the public repository that are not part of the build and are kept as they are. CNAME: a custom domain,
+ * should the owner ever give Life OS its own origin (docs/architecture/14-offline-local-first.md §1.1).
+ */
+const KEEP = new Set(['.git', 'README.md', '.nojekyll', 'CNAME'])
 
 const args = process.argv.slice(2)
 const dryRun = args.includes('--dry-run')

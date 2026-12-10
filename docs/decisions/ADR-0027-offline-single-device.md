@@ -58,8 +58,8 @@ published by the developer. The design was approved on 2026-12-10
 8. **Updates only when online, applied on Reload (owner).** The service worker serves the app cache-first from the
    precache of the installed version. A new version is fetched only when the device is online (the browser's
    service-worker update, an hourly check in long-lived tabs, or Settings → App → Check for updates, which reads
-   `version.json`). It waits until the member chooses **Reload**. Data written by a newer version is never opened by
-   an older one ("This copy of Life OS is older than your data. Reload to update.").
+   `version.json`). It waits until the member chooses **Reload**, or until every Life OS window is closed (the
+   browser then activates it at the next start). Data written by a newer version is never opened by an older one ("This copy of Life OS is older than your data. Reload to update.").
 
 ### Accepted risk: PIN brute force on a copied backup or device storage
 
@@ -106,6 +106,15 @@ device; the lock gates the app, not that storage.
   the weekly summary are computed when the app is open. A forgotten PIN makes encrypted journal content
   unrecoverable. A backup file or device copy is open to offline PIN guessing (accepted risk above). Safari on
   iPhone is not tested.
+- **Risk: shared origin.** A github.io Pages site shares one origin, `https://jeanoperario0-sketch.github.io`, with
+  every other app published from the same account (the owner's Neja App is already at `/neja-app/`). Storage and
+  caches are per origin, so another app's scripts on that origin can read, change or delete Life OS's OPFS data and
+  caches. Mitigations in this plan: every Life OS OPFS file lives in one `life-os/` folder and erase removes only
+  that folder; the service worker refills its precache if another app deletes the caches, and takes `SKIP_WAITING`
+  only from Life OS pages (`docs/architecture/14-offline-local-first.md` §1.1). They do not stop a script that sets
+  out to read the data. A dedicated origin (a Pages site of its own account or organisation, or a custom domain)
+  isolates Life OS fully; choosing one is an owner decision before the first publish. `publish-site.mjs` keeps a
+  `CNAME` file so a custom domain would survive publishing.
 - **Follow-up:** Plans 2–7 move each module's rules from `backend/app/Domain/*` to local handlers (self-care, Plan,
   Journal and growth with encryption on, Money, notifications and Insights), then retire the APK path and the server
   workflows. `docs/api/openapi.yaml` stops being a server contract and stays as the shape reference for the local
