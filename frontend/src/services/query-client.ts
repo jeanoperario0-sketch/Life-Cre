@@ -4,6 +4,9 @@ import { ApiError } from './api-client'
 /** The on-device lock status (`GET /local/lock`). Read by the guards and the lock screens. */
 export const LOCK_QUERY_KEY = ['local', 'lock'] as const
 
+/** Server-range answers that a retry cannot change. */
+const NO_RETRY = new Set([501, 507])
+
 const isLockKey = (key: readonly unknown[]) => key.length === LOCK_QUERY_KEY.length && key.every((part, i) => part === LOCK_QUERY_KEY[i])
 
 /**
@@ -36,8 +39,9 @@ export function createQueryClient(): QueryClient {
         staleTime: 30_000,
         refetchOnReconnect: true,
         refetchOnWindowFocus: true,
+        // A 4xx, 501 (not available offline yet) or 507 (device full) answers the same however often it is asked.
         retry: (failureCount, error) => {
-          if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false
+          if (error instanceof ApiError && ((error.status >= 400 && error.status < 500) || NO_RETRY.has(error.status))) return false
           return failureCount < 2
         },
       },
