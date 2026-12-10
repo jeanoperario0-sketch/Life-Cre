@@ -50,6 +50,8 @@ export class LockService {
   readonly #now: () => Date
   readonly #iterations: number
   #ring: KeyRing | null = null
+  /** Bumped by lock(); an unlock installs its ring only if this is unchanged since it started. */
+  #generation = 0
   #queue: Promise<unknown> = Promise.resolve()
 
   constructor(db: Database, now: () => Date, options: LockServiceOptions = {}) {
@@ -69,7 +71,9 @@ export class LockService {
     return this.#ring
   }
 
+  /** Also cancels any unlock still deriving its key: that unlock will not install the ring. */
   lock(): void {
+    this.#generation++
     this.#ring = null
   }
 
@@ -104,6 +108,8 @@ export class LockService {
    * Already unlocked: stays unlocked without checking.
    */
   unlock(pin: string): Promise<LockStatus> {
+    // Read at call time: a lock() after this call, even before the queued attempt starts, cancels it.
+    const generation = this.#generation
     return this.#serial(async (): Promise<LockStatus> => {
       const row = this.#row()
       if (!row) return { state: 'no_pin' }
@@ -114,6 +120,8 @@ export class LockService {
       const ring = await unwrapKeyRing(pin, toWrapped(row))
       if (!ring) return { state: 'locked', retry_after_seconds: this.#recordFailure() }
       this.#clearFailures()
+      // lock() ran after this call (for example auto-lock while the key was derived): the PIN was right, but stay locked.
+      if (generation !== this.#generation) return { state: 'locked', retry_after_seconds: 0 }
       this.#ring = ring
       return { state: 'unlocked' }
     })
@@ -157,10 +165,23 @@ export class LockService {
     )
   }
 
-  #retryAfter(row: Pick<LockRow, 'locked_until'>): number {
+  /**
+   * Seconds left before the next attempt. A wait longer than the stored count allows means the clock moved back
+   * since the failure: `locked_until` is moved to now + the allowed delay, so the wait never exceeds the rule
+   * (at most 900 s) and still counts down.
+   */
+  #retryAfter(row: Pick<LockRow, 'failed_attempts' | 'locked_until'>): number {
     if (!row.locked_until) return 0
-    const remaining = Date.parse(row.locked_until) - this.#now().getTime()
-    return remaining > 0 ? Math.ceil(remaining / 1000) : 0
+    const now = this.#now().getTime()
+    const remaining = Date.parse(row.locked_until) - now
+    if (!(remaining > 0)) return 0
+    const allowed = delayAfter(Number(row.failed_attempts))
+    if (remaining > allowed * 1000) {
+      const until = allowed > 0 ? new Date(now + allowed * 1000).toISOString() : null
+      this.#db.exec("UPDATE lock SET locked_until = ? WHERE id = 'lock'", [until])
+      return allowed
+    }
+    return Math.ceil(remaining / 1000)
   }
 
   /** Counts one wrong PIN and returns the delay it starts, in seconds. */

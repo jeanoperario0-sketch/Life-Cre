@@ -210,6 +210,59 @@ describe('LockService', () => {
     expect(attempts(reopened)!.failed_attempts).toBe(7)
   })
 
+  it('never waits longer than the rule allows when the clock moves backwards', async () => {
+    const { db, time, service } = await setUp()
+    await failTimes(service, 6) // locked_until = 10:00:30 by a clock that was a day ahead
+    time.advance(-86_400)
+    expect(service.status()).toEqual({ state: 'locked', retry_after_seconds: 30 })
+    expect(await service.unlock(PIN)).toEqual({ state: 'locked', retry_after_seconds: 30 })
+    expect(attempts(db)!.failed_attempts).toBe(6)
+    time.advance(10)
+    expect(service.status()).toEqual({ state: 'locked', retry_after_seconds: 20 })
+    time.advance(20)
+    expect(service.status()).toEqual({ state: 'locked', retry_after_seconds: 0 })
+    expect(await service.unlock(PIN)).toEqual({ state: 'unlocked' })
+  })
+
+  it('caps the wait at 900 s after many failures and a clock moved back', async () => {
+    const { time, service } = await setUp()
+    await failTimes(service, 5)
+    for (let i = 0; i < 7; i++) {
+      const status = await service.unlock(WRONG)
+      if (status.state === 'locked') time.advance(status.retry_after_seconds)
+    }
+    await service.unlock(WRONG) // 13th failure: 900 s
+    time.advance(-365 * 86_400)
+    const status = service.status()
+    expect(status.state).toBe('locked')
+    expect(status.state === 'locked' && status.retry_after_seconds).toBe(900)
+    time.advance(900)
+    expect(await service.unlock(PIN)).toEqual({ state: 'unlocked' })
+  })
+
+  it('lock() wins over an unlock that is still deriving the key', async () => {
+    const { db, service } = await setUp()
+    const pending = service.unlock(PIN)
+    service.lock()
+    expect(await pending).toEqual({ state: 'locked', retry_after_seconds: 0 })
+    expect(service.status()).toEqual({ state: 'locked', retry_after_seconds: 0 })
+    expect(service.keys()).toBeNull()
+    expect(attempts(db)).toEqual({ failed_attempts: 0, locked_until: null })
+    expect(await service.unlock(PIN)).toEqual({ state: 'unlocked' })
+  })
+
+  it('lock() during key derivation keeps the service locked', async () => {
+    const db = await freshDb()
+    const service = new LockService(db, clock().now) // 600,000 iterations: derivation takes a while
+    await service.setup(PIN, PROFILE)
+    const pending = service.unlock(PIN)
+    await new Promise((resolve) => setTimeout(resolve, 20)) // the attempt has started deriving
+    service.lock()
+    expect(await pending).toEqual({ state: 'locked', retry_after_seconds: 0 })
+    expect(service.keys()).toBeNull()
+    expect(service.status()).toEqual({ state: 'locked', retry_after_seconds: 0 })
+  }, 20_000)
+
   it('counts concurrent attempts one at a time', async () => {
     const { db, service } = await setUp()
     const results = await Promise.all(Array.from({ length: 8 }, () => service.unlock(WRONG)))
