@@ -61,6 +61,17 @@ function workerGate(worker: WorkerState): ReactNode {
       </WorkerScreen>
     )
   }
+  if (worker.kind === 'failed' && worker.reload) {
+    // Data from a newer Life OS: retrying this copy cannot help and erasing would lose it.
+    return (
+      <WorkerScreen icon={<CircleAlert aria-hidden className="size-6 text-destructive" />} title="Life OS didn't open">
+        <p>{worker.message}</p>
+        <div>
+          <Button onClick={() => window.location.reload()}>Reload</Button>
+        </div>
+      </WorkerScreen>
+    )
+  }
   if (worker.kind === 'failed') {
     return (
       <WorkerScreen icon={<CircleAlert aria-hidden className="size-6 text-destructive" />} title="Life OS didn't open">

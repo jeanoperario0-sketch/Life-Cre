@@ -62,7 +62,7 @@ async function device({
   db.exec('CREATE TABLE test_rows (note TEXT NOT NULL) STRICT')
   db.exec('INSERT INTO test_rows (note) VALUES (?), (?)', [`${name} one`, `${name} two`])
   const rows = () => db.all<{ note: string }>('SELECT note FROM test_rows ORDER BY note').map((r) => r.note)
-  return { db, lock, clock, call, rows, erased, pin, importCopy, snaps, imports }
+  return { db, lock, clock, call, rows, erased, pin, importCopy, snaps, imports, migrations }
 }
 
 const data = <T = Record<string, unknown>>(res: { json: unknown }) => (res.json as { data: T }).data
@@ -300,7 +300,7 @@ describe('durable copy of the current data during import', () => {
 
 /** Starts a host on `d`'s database and stores, as the next app start would, and waits until it settles. */
 async function restart(d: Awaited<ReturnType<typeof device>>) {
-  const client = startLocalClient(() => fakeWorker({ open: async () => d.db, snapshots: () => d.snaps, importCopy: () => d.importCopy }))
+  const client = startLocalClient(() => fakeWorker({ open: async () => d.db, snapshots: () => d.snaps, importCopy: () => d.importCopy, migrations: d.migrations }))
   for (let i = 0; i < 200 && client.state().kind === 'starting'; i++) await new Promise((r) => setTimeout(r, 5))
   return client
 }

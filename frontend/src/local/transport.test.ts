@@ -184,6 +184,25 @@ describe('localTransport with a worker', () => {
   })
 })
 
+describe('data from a newer version of Life OS', () => {
+  it('does not open it, says to reload, keeps the data and refuses erase', async () => {
+    const db = await openMemoryDatabase()
+    db.exec("CREATE TABLE future (v TEXT); INSERT INTO future (v) VALUES ('kept'); PRAGMA user_version = 9999;")
+    const before = db.exportBytes()
+    const wipe = vi.fn(async () => {})
+    const client = startLocalClient(fakeWorker({ open: async () => db, snapshots: memorySnapshots, wipe }))
+    await until(client, 'failed')
+    expect(client.state()).toEqual({ kind: 'failed', message: 'This copy of Life OS is older than your data. Reload to update.', reload: true })
+    const send = localTransport(client)
+    expect((await send({ method: 'GET', path: '/local/lock' })).status).toBe(503)
+    expect((await send({ method: 'POST', path: '/local/erase', body: { confirm: 'ERASE' } })).status).toBe(503)
+    expect(wipe).not.toHaveBeenCalled()
+    const reopened = await openMemoryDatabase()
+    reopened.importBytes(before)
+    expect(reopened.all('SELECT v FROM future')).toEqual([{ v: 'kept' }])
+  })
+})
+
 describe('host wiring', () => {
   it('builds one lock service: locked routes answer 423 until the PIN unlocks them', async () => {
     const client = startLocalClient(fakeWorker(memoryHost()))

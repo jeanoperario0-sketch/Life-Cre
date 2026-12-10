@@ -1,11 +1,16 @@
 import { DatabaseBusyError, type Database } from './db/database'
 import { eraseRefusal } from './backup/backup-service'
 import { LockService, type LockServiceOptions } from './lock/lock-service'
-import { loadValidCopy, migrate, type Snapshots } from './db/migrations'
+import { loadValidCopy, migrate, type Migration, type Snapshots } from './db/migrations'
 import { LocalRouter } from './router'
 import { registerRoutes } from './routes'
 import { LocalError, noContent, toErrorResponse, type LocalResponse } from './errors'
 import { UNAVAILABLE, type FromWorker, type LocalRequestMessage, type ToWorker } from './protocol'
+
+export const NEWER_DATA_MESSAGE = 'This copy of Life OS is older than your data. Reload to update.'
+
+/** The data on this device was written by a newer Life OS; this copy must not read or change it. */
+class NewerDataError extends Error {}
 
 export interface HostDeps {
   open: () => Promise<Database>
@@ -23,10 +28,12 @@ export interface HostDeps {
   post: (message: FromWorker) => void
   /** Tests only: a small PBKDF2 count for the lock service. */
   lockOptions?: LockServiceOptions
+  /** Tests only: the migrations this copy of Life OS knows (default: the shipped ones). */
+  migrations?: Migration[]
 }
 
 /** The worker's logic, apart from the `self` wiring so tests can run it in-process. Returns the message handler. */
-export function createHost({ open, snapshots, importCopy, wipe, post, lockOptions }: HostDeps): (message: ToWorker) => void {
+export function createHost({ open, snapshots, importCopy, wipe, post, lockOptions, migrations }: HostDeps): (message: ToWorker) => void {
   let router = new LocalRouter()
   let db: Database | null = null
   let lock: LockService | null = null
@@ -53,10 +60,11 @@ export function createHost({ open, snapshots, importCopy, wipe, post, lockOption
         await snaps.clear()
         await copy.clear()
       }
-      const migration = await migrate(db, snaps)
+      const migration = await migrate(db, snaps, migrations)
+      if (migration.status === 'newer') throw new NewerDataError()
       router = new LocalRouter()
       lock = new LockService(db, () => new Date(), lockOptions)
-      registerRoutes(router, { db, lock, snapshots: snaps, importCopy: copy, erase: () => erase(snaps, copy) })
+      registerRoutes(router, { db, lock, snapshots: snaps, importCopy: copy, erase: () => erase(snaps, copy), migrations })
       const setup = db.get('SELECT 1 AS x FROM profile WHERE id = ?', ['me']) !== undefined
       post({ type: 'state', state: { kind: 'ready', migration, setup, importRestored: leftover !== null } })
     } catch (error) {
@@ -67,11 +75,17 @@ export function createHost({ open, snapshots, importCopy, wipe, post, lockOption
       }
       db = null
       lock = null
-      failed = !(error instanceof DatabaseBusyError)
+      // Erase stays possible for data that will not open, never for data that is only newer than this copy.
+      failed = !(error instanceof DatabaseBusyError) && !(error instanceof NewerDataError)
       // Plain message only: errors can carry SQL text, which may contain record content.
       post({
         type: 'state',
-        state: error instanceof DatabaseBusyError ? { kind: 'busy' } : { kind: 'failed', message: "Life OS can't open its data on this device." },
+        state:
+          error instanceof DatabaseBusyError
+            ? { kind: 'busy' }
+            : error instanceof NewerDataError
+              ? { kind: 'failed', message: NEWER_DATA_MESSAGE, reload: true }
+              : { kind: 'failed', message: "Life OS can't open its data on this device." },
       })
     } finally {
       starting = false

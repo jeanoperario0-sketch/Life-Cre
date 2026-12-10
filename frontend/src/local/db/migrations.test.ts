@@ -57,6 +57,18 @@ describe('migrate', () => {
     expect(await snapshots.load()).toBeNull()
   })
 
+  it('refuses data from a newer version of Life OS and leaves it untouched', async () => {
+    const db = await openMemoryDatabase()
+    const snapshots = memorySnapshots()
+    await migrate(db, snapshots, fake)
+    db.exec("INSERT INTO a (v) VALUES ('from the future'); PRAGMA user_version = 5;")
+    const before = db.exportBytes()
+    expect(await migrate(db, snapshots, fake)).toEqual({ status: 'newer', from: 5, known: 2 })
+    expect(schemaVersion(db)).toBe(5)
+    expect(db.exportBytes()).toEqual(before)
+    expect(await snapshots.load()).toBeNull()
+  })
+
   it('foundation migration creates profile, lock and app_settings', async () => {
     const db = await openMemoryDatabase()
     const outcome = await migrate(db, memorySnapshots())

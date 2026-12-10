@@ -335,6 +335,27 @@ describe('a device whose data will not open', () => {
   })
 })
 
+describe('data from a newer version of Life OS', () => {
+  it('offers Reload, never Erase', async () => {
+    const reload = vi.fn()
+    const location = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...location, reload } })
+    try {
+      setLocalClient(stubLocalClient({ kind: 'failed', message: 'This copy of Life OS is older than your data. Reload to update.', reload: true }))
+      stubTransport({})
+      const user = userEvent.setup()
+      renderRoute('/today')
+      expect(await screen.findByText('This copy of Life OS is older than your data. Reload to update.')).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Erase Life OS on this device' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Reload' }))
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: location })
+    }
+  })
+})
+
 describe('start-up after an unfinished restore', () => {
   it('says the data from before the restore was put back', async () => {
     setLocalClient(stubLocalClient({ kind: 'ready', setup: true, importRestored: true, migration: { status: 'current', from: 1, to: 1 } }))

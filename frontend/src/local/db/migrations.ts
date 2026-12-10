@@ -15,6 +15,8 @@ export interface Snapshots {
 export type MigrationOutcome =
   | { status: 'current' | 'migrated'; from: number; to: number }
   | { status: 'restored'; from: number; error: string }
+  /** The data was written by a newer Life OS (`from` above the newest migration this copy knows). Nothing is touched. */
+  | { status: 'newer'; from: number; known: number }
 
 function loadMigrations(files: Record<string, string>): Migration[] {
   const list = Object.entries(files)
@@ -140,6 +142,8 @@ export async function migrate(
   }
 
   const from = schemaVersion(db)
+  const known = migrations.reduce((max, m) => Math.max(max, m.version), 0)
+  if (from > known) return { status: 'newer', from, known }
   const pending = migrations.filter((m) => m.version > from).sort((a, b) => a.version - b.version)
   if (pending.length === 0) return { status: 'current', from, to: from }
 

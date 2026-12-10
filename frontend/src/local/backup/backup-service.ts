@@ -202,6 +202,7 @@ export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots,
       db.importBytes(database)
       const outcome = await migrate(db, snapshots, migrations)
       if (outcome.status === 'restored') throw refuse('damaged')
+      if (outcome.status === 'newer') throw refuse('backup_too_new')
       db.transaction(() => {
         // The PIN that opened the backup becomes this device's PIN, with a fresh wrong-PIN count.
         db.exec(

@@ -6,7 +6,8 @@ export type WorkerState =
   | { kind: 'busy' }
   /** `importRestored`: a backup import did not finish, so the data from before it was put back at start. */
   | { kind: 'ready'; migration: MigrationOutcome; setup: boolean; importRestored?: boolean }
-  | { kind: 'failed'; message: string }
+  /** `reload`: the data is from a newer Life OS; only a reload (to that version) helps, so Retry and Erase are not offered. */
+  | { kind: 'failed'; message: string; reload?: boolean }
 
 export type LocalRequestMessage = { type: 'request'; id: number; req: LocalRequest }
 export type ToWorker = LocalRequestMessage | { type: 'retry' }
