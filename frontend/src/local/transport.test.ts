@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { DatabaseBusyError, openMemoryDatabase } from './db/database'
+import { DatabaseBusyError, OPFS_POOL_OPTIONS, openMemoryDatabase } from './db/database'
 import { memorySnapshots } from './db/migrations'
 import { startLocalClient, type LocalClient } from './client'
-import { fakeWorker } from './fake-worker'
+import { fakeWorker, type FakeWorker } from './fake-worker'
 import { localTransport } from './transport'
 import { LocalRouter } from './router'
 import * as routes from './routes'
@@ -114,21 +114,62 @@ describe('localTransport with a worker', () => {
 
   it('reports busy, rejects with 503, and recovers on retry', async () => {
     let busy = true
-    const client = startLocalClient(
-      fakeWorker({
+    const workers: FakeWorker[] = []
+    const client = startLocalClient(() => {
+      const w = fakeWorker({
         snapshots: memorySnapshots,
         open: async () => {
           if (busy) throw new DatabaseBusyError()
           return openMemoryDatabase()
         },
-      }),
-    )
+      })
+      workers.push(w)
+      return w
+    })
     await until(client, 'busy')
     const res = await localTransport(client)({ method: 'GET', path: '/x' })
     expect(res).toMatchObject({ status: 503, json: { error: { code: 'database_unavailable', message: "Life OS can't open its data right now." } } })
     busy = false
     client.retry()
+    expect(workers).toHaveLength(2)
+    expect(workers[0]!.terminated).toBe(true)
     await until(client, 'ready')
+  })
+
+  it('fails queued requests with 503 when the worker errors before ready', async () => {
+    const worker = fakeWorker({ snapshots: memorySnapshots, open: () => new Promise(() => {}) })
+    const client = startLocalClient(worker)
+    const answer = localTransport(client)({ method: 'GET', path: '/x' })
+    worker.fail()
+    expect(client.state().kind).toBe('failed')
+    expect(await answer).toMatchObject({ status: 503, json: { error: { code: 'database_unavailable' } } })
+  })
+
+  it('fails pending requests with 503 when the worker errors after ready', async () => {
+    vi.spyOn(routes, 'registerRoutes').mockImplementation((router) => router.register('GET', '/slow', () => new Promise(() => {})))
+    const worker = fakeWorker(memoryHost())
+    const client = startLocalClient(worker)
+    await until(client, 'ready')
+    const answer = localTransport(client)({ method: 'GET', path: '/slow' })
+    await new Promise((r) => setTimeout(r, 5))
+    worker.fail()
+    expect(client.state()).toMatchObject({ kind: 'failed' })
+    expect(await answer).toMatchObject({ status: 503 })
+    vi.restoreAllMocks()
+  })
+
+  it('closes the database when migration fails', async () => {
+    const db = await openMemoryDatabase()
+    const close = vi.spyOn(db, 'close')
+    const client = startLocalClient(
+      fakeWorker({ open: async () => db, snapshots: () => ({ ...memorySnapshots(), load: async () => { throw new Error('boom') } }) }),
+    )
+    await until(client, 'failed')
+    expect(close).toHaveBeenCalled()
+  })
+
+  it('keeps the member data when OPFS init fails', () => {
+    expect(OPFS_POOL_OPTIONS).toMatchObject({ name: 'lifeos', preserveOnInitFailure: true })
   })
 
   it('reports failed with a plain message that has no record content', async () => {

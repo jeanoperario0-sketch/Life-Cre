@@ -28,6 +28,11 @@ export function createHost({ open, snapshots, post }: HostDeps): (message: ToWor
       const setup = db.get('SELECT 1 AS x FROM profile WHERE id = ?', ['me']) !== undefined
       post({ type: 'state', state: { kind: 'ready', migration, setup } })
     } catch (error) {
+      try {
+        db?.close()
+      } catch {
+        // already closed or never opened
+      }
       db = null
       // Plain message only: errors can carry SQL text, which may contain record content.
       post({

@@ -134,12 +134,18 @@ export function isPoolBusyError(error: unknown): boolean {
   return /access ?handle|createSyncAccessHandle|\block(ed)?\b/i.test(error.message)
 }
 
+/**
+ * `preserveOnInitFailure`: without it sqlite-wasm deletes the whole pool directory (the member's database) when
+ * init fails for any reason. `forceReinitIfPreviouslyFailed`: lets a later attempt in the same worker try again.
+ */
+export const OPFS_POOL_OPTIONS = { name: 'lifeos', preserveOnInitFailure: true, forceReinitIfPreviouslyFailed: true } as const
+
 /** Worker only. Uses the opfs-sahpool VFS, which needs no SharedArrayBuffer. */
 export async function openOpfsDatabase(): Promise<Database> {
   const sqlite3 = await loadSqlite()
   let poolUtil: Awaited<ReturnType<Sqlite3Static['installOpfsSAHPoolVfs']>>
   try {
-    poolUtil = await sqlite3.installOpfsSAHPoolVfs({ name: 'lifeos' })
+    poolUtil = await sqlite3.installOpfsSAHPoolVfs(OPFS_POOL_OPTIONS)
   } catch (error) {
     if (isPoolBusyError(error)) throw new DatabaseBusyError(undefined, { cause: error })
     throw error

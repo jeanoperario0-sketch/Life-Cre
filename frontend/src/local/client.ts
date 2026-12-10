@@ -15,37 +15,64 @@ export interface LocalClient {
 export interface WorkerLike {
   postMessage(message: ToWorker): void
   addEventListener(type: 'message', listener: (event: MessageEvent<FromWorker>) => void): void
+  addEventListener(type: 'error' | 'messageerror', listener: (event: Event) => void): void
+  terminate?(): void
 }
 
-export function startLocalClient(worker?: WorkerLike): LocalClient {
-  const w: WorkerLike = worker ?? new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+const FAILED_MESSAGE = "Life OS can't open its data on this device."
+
+/** Pass a factory so `retry()` can start a fresh worker (a failed SQLite init is cached inside the old one). */
+export function startLocalClient(worker?: WorkerLike | (() => WorkerLike)): LocalClient {
+  const create: () => WorkerLike =
+    typeof worker === 'function'
+      ? worker
+      : worker
+        ? () => worker
+        : () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+  let w: WorkerLike
   let state: WorkerState = { kind: 'starting' }
   let nextId = 1
   const listeners = new Set<() => void>()
   const pending = new Map<number, (r: LocalResponse) => void>()
   const queued: { id: number; req: LocalRequest }[] = []
 
+  function failAll() {
+    for (const [id, resolve] of [...pending]) {
+      resolve(UNAVAILABLE)
+      pending.delete(id)
+    }
+    queued.length = 0
+  }
+
   function setState(next: WorkerState) {
     state = next
     if (next.kind === 'ready') {
       for (const item of queued.splice(0)) w.postMessage({ type: 'request', ...item })
     } else if (next.kind !== 'starting') {
-      for (const item of queued.splice(0)) {
-        pending.get(item.id)?.(UNAVAILABLE)
-        pending.delete(item.id)
-      }
+      failAll()
     }
     listeners.forEach((l) => l())
   }
 
-  w.addEventListener('message', (event) => {
-    const message = event.data
-    if (message.type === 'state') setState(message.state)
-    else {
-      pending.get(message.id)?.(message.response)
-      pending.delete(message.id)
+  function attach(target: WorkerLike) {
+    w = target
+    target.addEventListener('message', (event) => {
+      if (target !== w) return
+      const message = event.data
+      if (message.type === 'state') setState(message.state)
+      else {
+        pending.get(message.id)?.(message.response)
+        pending.delete(message.id)
+      }
+    })
+    const crashed = () => {
+      if (target === w) setState({ kind: 'failed', message: FAILED_MESSAGE })
     }
-  })
+    target.addEventListener('error', crashed)
+    target.addEventListener('messageerror', crashed)
+  }
+
+  attach(create())
 
   return {
     state: () => state,
@@ -63,7 +90,10 @@ export function startLocalClient(worker?: WorkerLike): LocalClient {
       })
     },
     retry() {
-      w.postMessage({ type: 'retry' })
+      failAll()
+      w.terminate?.()
+      attach(create())
+      setState({ kind: 'starting' })
     },
   }
 }
