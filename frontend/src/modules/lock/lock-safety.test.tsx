@@ -20,6 +20,19 @@ const unlockedRoutes = () => ({
 
 const variablesIn = (client: QueryClient) => JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.variables ?? null))
 
+describe('Settings → Security copy (spec §3)', () => {
+  it('says plainly what the lock protects against and that a longer PIN is stronger', async () => {
+    stubTransport(unlockedRoutes())
+    renderRoute('/settings/security')
+    const pin = await screen.findByRole('region', { name: 'PIN' })
+    expect(
+      within(pin).getByText(
+        "The lock stops someone using Life OS on this device. Someone who copies the device's storage could guess a short PIN, so a longer PIN is stronger.",
+      ),
+    ).toBeInTheDocument()
+  })
+})
+
 describe('auto-lock choice by keyboard', () => {
   it('keeps focus on the chosen radio and keeps it checked while the save is pending', async () => {
     let release: (() => void) | undefined

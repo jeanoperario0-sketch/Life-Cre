@@ -79,6 +79,10 @@ function ChangePinSection() {
       <h2 id="pin-heading" className="font-heading text-xl font-bold">
         PIN
       </h2>
+      <p className="text-muted-foreground">
+        The lock stops someone using Life OS on this device. Someone who copies the device&apos;s storage could guess a short PIN, so a
+        longer PIN is stronger.
+      </p>
       <form onSubmit={onSubmit} noValidate className="grid gap-4 rounded-xl border bg-card p-4 shadow-raised">
         <FormError message={formError} />
         <FormField label="Current PIN" error={formState.errors.current_pin?.message}>
