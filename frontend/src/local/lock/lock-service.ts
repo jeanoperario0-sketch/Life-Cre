@@ -60,6 +60,14 @@ export class LockService {
     this.#iterations = options.iterations ?? PBKDF2_ITERATIONS
   }
 
+  /**
+   * The PBKDF2 count this device derives PIN keys with: PBKDF2_ITERATIONS, except in tests that pass a small one. It is
+   * also the floor for a backup's count on restore, so a crafted file cannot install a PIN key that is cheap to guess.
+   */
+  get iterations(): number {
+    return this.#iterations
+  }
+
   status(): LockStatus {
     const row = this.#row()
     if (!row) return { state: 'no_pin' }

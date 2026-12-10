@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DatabaseBusyError, openMemoryDatabase, type Database } from '../db/database'
 import { MIGRATIONS, memorySnapshots, migrate, schemaVersion, type Migration } from '../db/migrations'
 import { LockService } from '../lock/lock-service'
+import { PBKDF2_ITERATIONS } from '../crypto/keys'
 import { LocalRouter } from '../router'
 import { registerRoutes } from '../routes'
 import { startLocalClient, type LocalClient } from '../client'
@@ -26,7 +27,8 @@ async function device({
   migrations = MIGRATIONS,
   failImportsAfter,
   failImportsAt = [],
-}: { pin?: string; name?: string; migrations?: Migration[]; failImportsAfter?: number; failImportsAt?: number[] } = {}) {
+  iterations = 1_000,
+}: { pin?: string; name?: string; migrations?: Migration[]; failImportsAfter?: number; failImportsAt?: number[]; iterations?: number } = {}) {
   const real = await openMemoryDatabase()
   const imports = { count: 0 }
   const db: Database = {
@@ -42,7 +44,7 @@ async function device({
   const importCopy = memorySnapshots()
   const snaps = memorySnapshots()
   const clock = { now: new Date('2026-12-10T08:00:00.000Z') }
-  const lock = new LockService(db, () => clock.now, { iterations: 1_000 })
+  const lock = new LockService(db, () => clock.now, iterations === PBKDF2_ITERATIONS ? undefined : { iterations })
   const router = new LocalRouter()
   const erased = { count: 0 }
   registerRoutes(router, {
@@ -235,6 +237,32 @@ async function rowsIn(bytes: Uint8Array) {
   scratch.importBytes(bytes)
   return scratch.all<{ note: string }>('SELECT note FROM test_rows ORDER BY note').map((r) => r.note)
 }
+
+describe('key-derivation floor on restore', () => {
+  it('a device with the production lock refuses a backup whose PIN key uses fewer than 600,000 iterations, data untouched', async () => {
+    // The production lock service: no test option, so the shipped iteration count.
+    const b = await device({ pin: '222222', name: 'Kai', iterations: PBKDF2_ITERATIONS })
+    expect(b.lock.iterations).toBe(PBKDF2_ITERATIONS)
+    expect(PBKDF2_ITERATIONS).toBe(600_000)
+    const weak = await exportFrom(await device({ pin: '111111', name: 'Sam', iterations: 1_000 }))
+    expect(readHeader(weak.bytes).kdf.iterations).toBe(1_000)
+
+    await expectImportRefused(b, weak.bytes, '111111', 'not_backup', NOT_BACKUP)
+    const inspect = await b.call('POST', '/local/backup/inspect', { file: weak.bytes })
+    expect(inspect.status).toBe(422)
+    expect(error(inspect)).toEqual({ code: 'not_backup', message: NOT_BACKUP })
+    await untouched(b, 'Kai')
+  })
+
+  it('accepts a backup at the device\'s own iteration count (tests use a small one through a test-only option)', async () => {
+    const a = await device({ pin: '111111', name: 'Sam', iterations: 2_000 })
+    const file = await exportFrom(a)
+    const fewer = await device({ pin: '222222', name: 'Kai', iterations: 2_001 })
+    await expectImportRefused(fewer, file.bytes, '111111', 'not_backup', NOT_BACKUP)
+    const same = await device({ pin: '222222', name: 'Kai', iterations: 2_000 })
+    expect((await same.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })).status).toBe(204)
+  })
+})
 
 describe('durable copy of the current data during import', () => {
   it('saves the current data durably before replacing it, and deletes the copy once the import has finished', async () => {
@@ -438,7 +466,7 @@ describe('while a restore is running', () => {
 describe('a restore runs alone', () => {
   /** A device in a fake worker whose import holds while saving the pre-import copy, until `release()`. */
   async function heldImport({ iterations = 1_000 } = {}) {
-    const a = await device({ pin: '111111', name: 'Sam' })
+    const a = await device({ pin: '111111', name: 'Sam', iterations })
     const file = await exportFrom(a)
     const stored = await openMemoryDatabase()
     const inner = memorySnapshots()

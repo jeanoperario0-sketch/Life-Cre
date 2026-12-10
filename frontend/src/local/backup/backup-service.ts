@@ -112,7 +112,11 @@ function requireKeys(ctx: HandlerContext): KeyRing {
 export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots, importCopy, erase, migrations = MIGRATIONS }: BackupDeps): void {
   const latest = migrations.reduce((max, m) => Math.max(max, m.version), 0)
 
-  /** The plain header, checked for a version this app can open. */
+  /**
+   * The plain header, checked for a version this app can open and a PIN key derived with at least this device's PBKDF2
+   * count (600,000 in production). Life OS never writes fewer, so a file with fewer is not one of its backups; a
+   * restore would otherwise make its cheap-to-guess key this device's lock.
+   */
   const headerOf = (file: Uint8Array): BackupHeader => {
     let header: BackupHeader
     try {
@@ -120,6 +124,7 @@ export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots,
     } catch (error) {
       throw asFormatError(error)
     }
+    if (header.kdf.iterations < lock.iterations) throw refuse('not_backup')
     if (header.schema_version > latest) throw refuse('backup_too_new')
     return header
   }

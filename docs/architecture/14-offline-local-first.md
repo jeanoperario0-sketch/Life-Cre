@@ -114,7 +114,7 @@ Header fields (plain text; they hold what is needed to unwrap the data key with 
 | `created_at` | ISO 8601 time of the export |
 | `app_version` | The Life OS version that made it |
 | `kdf.salt` | Base64 PBKDF2 salt |
-| `kdf.iterations` | PBKDF2 iteration count (refused above 10,000,000, so a crafted header cannot keep the worker busy) |
+| `kdf.iterations` | PBKDF2 iteration count. Refused above 10,000,000, so a crafted header cannot keep the worker busy, and below 600,000 (`not_backup`), so a restore can never install a PIN key that is cheaper to guess than the ones Life OS makes |
 | `wrapped_key` | Base64 data key wrapped under the PIN-derived key |
 | `wrap_iv` | Base64 IV of that wrapping |
 
