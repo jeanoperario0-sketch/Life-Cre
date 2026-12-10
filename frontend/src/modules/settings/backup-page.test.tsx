@@ -197,7 +197,7 @@ describe('Backup and data', () => {
         'POST /local/backup/inspect': inspectOk,
         'POST /local/backup/import': () => {
           lockState = 'locked'
-          return fail(500, 'restore_incomplete', "The restore didn't finish. Close and reopen Life OS; it will try to put your data back.")
+          return fail(500, 'restore_incomplete', "The restore didn't finish. Life OS is putting your data back.")
         },
       }),
     )
@@ -206,7 +206,7 @@ describe('Backup and data', () => {
     await submitRestore(user)
     await waitFor(() => expect(router.state.location.pathname).toBe('/unlock'))
     expect(client.retries).toBe(1)
-    expect(await screen.findByText("The restore didn't finish. Close and reopen Life OS; it will try to put your data back.")).toBeInTheDocument()
+    expect(await screen.findByText("The restore didn't finish. Life OS is putting your data back.")).toBeInTheDocument()
     expect(screen.queryByText(/wasn't changed/)).not.toBeInTheDocument()
   })
 
@@ -289,6 +289,22 @@ describe('Erase', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
     expect(calls.find((c) => c.key === 'POST /local/erase')?.body).toEqual({ confirm: 'ERASE' })
     expect(client.retries).toBe(1)
+  })
+
+  it('waits for a running restore without restarting the worker', async () => {
+    const client = stubLocalClient()
+    setLocalClient(client)
+    stubTransport({
+      'GET /local/lock': () => json({ state: 'locked', retry_after_seconds: 0, auto_lock_minutes: 5 }),
+      'POST /local/erase': () => fail(409, 'restore_running', 'A restore is running. Wait for it to finish.'),
+    })
+    const user = userEvent.setup()
+    const { router } = renderRoute('/erase')
+    await user.type(await screen.findByLabelText('Type ERASE to confirm'), 'ERASE')
+    await user.click(screen.getByRole('button', { name: 'Erase everything' }))
+    expect(await screen.findByText('A restore is running. Wait for it to finish.')).toBeInTheDocument()
+    expect(client.retries).toBe(0)
+    expect(router.state.location.pathname).toBe('/erase')
   })
 
   it('says so when the erase did not finish, and restarts the worker', async () => {

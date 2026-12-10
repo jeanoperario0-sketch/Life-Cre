@@ -52,6 +52,11 @@ export function ErasePage() {
           inputRef.current?.focus()
           return
         }
+        // A restore is still running in the worker: nothing was erased, and restarting now would cut the restore off.
+        if (error instanceof ApiError && error.code === 'restore_running') {
+          setFormError(error.message)
+          return
+        }
         // The worker may have closed its database part-way: a fresh worker reopens whatever is left.
         getLocalClient()?.retry()
         setFormError(errorMessage(error))
