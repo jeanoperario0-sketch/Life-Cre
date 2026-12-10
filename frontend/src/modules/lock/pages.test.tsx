@@ -170,6 +170,17 @@ describe('unlock', () => {
     await user.type(await screen.findByLabelText('PIN'), '000000')
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
     expect(await screen.findByText('Try again in 1:00')).toBeInTheDocument()
+    // Screen readers hear the same wording as the worker's own messages: "1 minute", never "1 minutes".
+    expect(screen.getByText('Wait 1 minute, then try again.')).toBeInTheDocument()
+  })
+
+  it('says the wait in plain words to screen readers: seconds, one minute, minutes', async () => {
+    for (const [seconds, words] of [[30, '30 seconds'], [120, '2 minutes'], [900, '15 minutes']] as const) {
+      stubTransport(locked(seconds))
+      const { unmount } = renderRoute('/unlock')
+      expect(await screen.findByText(`Wait ${words}, then try again.`)).toBeInTheDocument()
+      unmount()
+    }
   })
 
   it('explains a forgotten PIN and links to Erase', async () => {

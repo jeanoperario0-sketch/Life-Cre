@@ -1,3 +1,4 @@
+import { waitText } from '@/lib/wait-text'
 import { z } from 'zod'
 import { isValidPin } from '../crypto/keys'
 import type { Database } from '../db/database'
@@ -114,12 +115,6 @@ function localDate(now: Date, timeZone: string): string {
   }
   const part = (type: string) => format.formatToParts(now).find((p) => p.type === type)?.value ?? ''
   return `${part('year')}-${part('month')}-${part('day')}`
-}
-
-function waitText(seconds: number): string {
-  if (seconds < 60) return `${seconds} seconds`
-  const minutes = Math.ceil(seconds / 60)
-  return minutes === 1 ? '1 minute' : `${minutes} minutes`
 }
 
 export function registerFoundationRoutes(router: LocalRouter, { db, lock }: FoundationDeps): void {

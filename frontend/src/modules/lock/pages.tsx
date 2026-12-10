@@ -1,3 +1,4 @@
+import { waitText } from '@/lib/wait-text'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useForm, type FieldValues, type Path, type UseFormSetError } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -178,7 +179,6 @@ export function SetupPage() {
 }
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-const spoken = (seconds: number) => (seconds < 60 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`)
 
 /** Seconds left on a wrong-PIN delay, ticking down on this device. */
 function useCountdown(initialSeconds: number) {
@@ -267,7 +267,7 @@ function UnlockForm({ initialWait }: { initialWait: number }) {
             <p aria-hidden className="tabular text-muted-foreground">
               Try again in {clock(countdown.remaining)}
             </p>
-            <span className="sr-only">Wait {spoken(countdown.total)}, then try again.</span>
+            <span className="sr-only">Wait {waitText(countdown.total)}, then try again.</span>
           </div>
         ) : null}
         <Button type="submit" size="lg" disabled={waiting || unlock.isPending} className={cn(unlock.isPending && 'cursor-progress')}>
