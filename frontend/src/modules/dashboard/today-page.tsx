@@ -44,13 +44,16 @@ export function TodayPage() {
   )
 }
 
+/** The areas Today has a section for. Hidden by the member when none is in `visible_modules`. */
+const TODAY_AREAS = ['habits', 'plan', 'self_care', 'journal', 'money'] as const
+
 function TodayBody({ me, query }: { me: Me; query: ReturnType<typeof useTodaySummary> }) {
   if (query.isPending) return <LoadingState label="Loading today" rows={5} />
   if (query.error) return <ErrorState title="Today didn't load" error={query.error} onRetry={() => void query.refetch()} />
   const data: TodaySummary = query.data
   const nothingVisible = !data.habits && !data.plan && !data.mood && !data.water && !data.journal && !data.money
 
-  if (nothingVisible) {
+  if (nothingVisible && !TODAY_AREAS.some((area) => me.visible_modules.includes(area))) {
     return (
       <EmptyState
         title="All areas are hidden"
@@ -62,6 +65,11 @@ function TodayBody({ me, query }: { me: Me; query: ReturnType<typeof useTodaySum
         }
       />
     )
+  }
+
+  // Not hidden, yet no section: no area is on this device yet (each module plan fills its own section).
+  if (nothingVisible) {
+    return <EmptyState title="Nothing here yet" description="Habits, Plan, Self-care, Journal and Money arrive on Today in coming updates." />
   }
 
   return (

@@ -434,7 +434,7 @@ describe('backup reminder on Today', () => {
     stubTransport(today({ last_backup_at: '2026-12-09T08:00:00.000Z', reminder_due: false }))
     renderRoute('/today')
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
-    await screen.findByText('All areas are hidden')
+    await screen.findByText('Nothing here yet')
     expect(screen.queryByRole('region', { name: 'Backup reminder' })).not.toBeInTheDocument()
   })
 })

@@ -40,10 +40,26 @@ describe('Today dashboard', () => {
     expect(screen.queryByRole('region', { name: 'How you feel' })).not.toBeInTheDocument()
   })
 
-  it('invites an action when every area is hidden', async () => {
-    server.use(today({ habits: null, plan: null, mood: null, water: null, journal: null, money: null }))
+  const none = { habits: null, plan: null, mood: null, water: null, journal: null, money: null }
+
+  it('says the areas arrive in coming updates when none is on this device yet, without sending the member to Settings', async () => {
+    server.use(today(none))
+    renderRoute('/today')
+    expect(await screen.findByText('Nothing here yet')).toBeInTheDocument()
+    expect(screen.getByText('Habits, Plan, Self-care, Journal and Money arrive on Today in coming updates.')).toBeInTheDocument()
+    expect(screen.queryByText('All areas are hidden')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open settings' })).not.toBeInTheDocument()
+  })
+
+  it('invites an action when the member has hidden every area Today shows', async () => {
+    const me = contractExample<{ data: Record<string, unknown> }>('/api/v1/me', 'get', '200')
+    server.use(
+      today(none),
+      http.get('*/api/v1/me', () => HttpResponse.json({ ...me, data: { ...me.data, visible_modules: ['growth', 'insights'] } })),
+    )
     renderRoute('/today')
     expect(await screen.findByText('All areas are hidden')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '/settings')
   })
 
   it('shows an empty state when no habits are due', async () => {
