@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { openMemoryDatabase } from './database'
+import { isPoolBusyError, openMemoryDatabase } from './database'
 
 describe('memory database', () => {
   it('stores and reads rows', async () => {
@@ -49,5 +49,47 @@ describe('memory database', () => {
       250,
     ])
     db.close()
+  })
+
+  it('import replaces a non-empty database', async () => {
+    const a = await openMemoryDatabase()
+    a.exec('CREATE TABLE t (name TEXT)')
+    a.exec('INSERT INTO t VALUES (?)', ['new'])
+    const bytes = a.exportBytes()
+    const b = await openMemoryDatabase()
+    b.exec('CREATE TABLE old (x INTEGER)')
+    b.exec('CREATE TABLE t (name TEXT)')
+    b.exec('INSERT INTO t VALUES (?)', ['stale'])
+    b.importBytes(bytes)
+    expect(b.all('SELECT name FROM t')).toEqual([{ name: 'new' }])
+    expect(b.all("SELECT name FROM sqlite_master WHERE name = 'old'")).toEqual([])
+    a.close()
+    b.close()
+  })
+
+  it('a failed import leaves the original data readable', async () => {
+    const db = await openMemoryDatabase()
+    db.exec('CREATE TABLE t (name TEXT)')
+    db.exec('INSERT INTO t VALUES (?)', ['kept'])
+    expect(() => db.importBytes(new Uint8Array([1, 2, 3]))).toThrow()
+    expect(db.all('SELECT name FROM t')).toEqual([{ name: 'kept' }])
+    db.exec('INSERT INTO t VALUES (?)', ['still writable'])
+    db.close()
+  })
+})
+
+describe('isPoolBusyError', () => {
+  const named = (name: string, message = 'x') => Object.assign(new Error(message), { name })
+  it('is true when the access handles are held elsewhere', () => {
+    expect(isPoolBusyError(named('NoModificationAllowedError'))).toBe(true)
+    expect(isPoolBusyError(new Error('Failed to execute createSyncAccessHandle'))).toBe(true)
+    expect(isPoolBusyError(new Error('Could not acquire access handle'))).toBe(true)
+  })
+  it('is false for every other failure', () => {
+    expect(isPoolBusyError(named('NotSupportedError'))).toBe(false)
+    expect(isPoolBusyError(named('SecurityError'))).toBe(false)
+    expect(isPoolBusyError(named('QuotaExceededError'))).toBe(false)
+    expect(isPoolBusyError(new Error('boom'))).toBe(false)
+    expect(isPoolBusyError('NoModificationAllowedError')).toBe(false)
   })
 })

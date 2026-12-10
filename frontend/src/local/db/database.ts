@@ -17,8 +17,8 @@ export interface Database {
 
 /** Another tab or window holds the database. */
 export class DatabaseBusyError extends Error {
-  constructor(message = 'The database is open in another tab or window.') {
-    super(message)
+  constructor(message = 'The database is open in another tab or window.', options?: { cause?: unknown }) {
+    super(message, options)
     this.name = 'DatabaseBusyError'
   }
 }
@@ -27,8 +27,11 @@ interface Backend {
   /** Open a fresh handle on the current database file. */
   open(): Oo1Database
   exportBytes(db: Oo1Database): Uint8Array
-  /** Replace the file with `bytes` (the old handle is already closed) and return a new handle. */
-  replace(bytes: Uint8Array): Oo1Database
+  /**
+   * Replace the file with `bytes` and return the new handle. Closes `old` itself, at the point where that is
+   * safe. If it throws, `old` is either still open or closed with the file unchanged.
+   */
+  replace(bytes: Uint8Array, old: Oo1Database): Oo1Database
 }
 
 // Keep a 64-bit INTEGER exact: bigint only when it does not fit a safe number.
@@ -76,8 +79,13 @@ function wrap(backend: Backend): Database {
       return backend.exportBytes(db)
     },
     importBytes(bytes) {
-      db.close()
-      db = backend.replace(bytes)
+      try {
+        db = backend.replace(bytes, db)
+      } catch (error) {
+        // Keep this instance usable: reopen the previous file if the old handle was already closed.
+        if (!db.isOpen()) db = backend.open()
+        throw error
+      }
     },
     close() {
       db.close()
@@ -99,21 +107,32 @@ export async function openMemoryDatabase(): Promise<Database> {
   return wrap({
     open,
     exportBytes: (db) => capi.sqlite3_js_db_export(db.pointer as number),
-    replace(bytes) {
+    replace(bytes, old) {
       const db = open()
       const pointer = wasm.allocFromTypedArray(bytes)
       const flags = capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_RESIZEABLE
       const rc = capi.sqlite3_deserialize(db.pointer as number, 'main', pointer, bytes.byteLength, bytes.byteLength, flags)
-      if (rc !== 0) {
+      try {
+        if (rc !== 0) throw new Error(`Could not load the database file (SQLite result ${rc}).`)
+        db.exec('SELECT count(*) FROM sqlite_master') // deserialize is lazy; this rejects non-database bytes
+      } catch (error) {
         db.close()
-        throw new Error(`Could not load the database file (SQLite result ${rc}).`)
+        throw error
       }
+      old.close()
       return db
     },
   })
 }
 
 const OPFS_FILE = '/lifeos.sqlite3'
+
+/** True only when the pool's access handles are held elsewhere (another tab or window). */
+export function isPoolBusyError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  if (error.name === 'NoModificationAllowedError') return true
+  return /access ?handle|createSyncAccessHandle|\block(ed)?\b/i.test(error.message)
+}
 
 /** Worker only. Uses the opfs-sahpool VFS, which needs no SharedArrayBuffer. */
 export async function openOpfsDatabase(): Promise<Database> {
@@ -122,14 +141,15 @@ export async function openOpfsDatabase(): Promise<Database> {
   try {
     poolUtil = await sqlite3.installOpfsSAHPoolVfs({ name: 'lifeos' })
   } catch (error) {
-    // The pool is held by another tab or window, so its access handles cannot be acquired.
-    throw new DatabaseBusyError(error instanceof Error ? error.message : undefined)
+    if (isPoolBusyError(error)) throw new DatabaseBusyError(undefined, { cause: error })
+    throw error
   }
   const open = () => new poolUtil.OpfsSAHPoolDb(OPFS_FILE)
   return wrap({
     open,
     exportBytes: () => poolUtil.exportFile(OPFS_FILE),
-    replace(bytes) {
+    replace(bytes, old) {
+      old.close() // the pool file must be closed before it is overwritten
       // With a byte array the import is synchronous; the type says Promise.
       poolUtil.importDb(OPFS_FILE, bytes)
       return open()
