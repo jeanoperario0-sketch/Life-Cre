@@ -143,23 +143,50 @@ export const OPFS_POOL_OPTIONS = { name: 'lifeos', preserveOnInitFailure: true, 
 /** The pool's OPFS directory: sqlite-wasm's default, '.' + the pool name. */
 export const OPFS_POOL_DIRECTORY = `.${OPFS_POOL_OPTIONS.name}`
 
-const isNotFound = (error: unknown) => error instanceof DOMException && error.name === 'NotFoundError'
+const isNotFound = (error: unknown) =>
+  typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'NotFoundError'
+
+/** The part of FileSystemDirectoryHandle erase uses. */
+export interface DirectoryLike {
+  keys(): AsyncIterable<string>
+  removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>
+}
 
 /**
- * Worker only. Deletes the pool directory with every database file in it. Every handle on the pool must be closed
- * first. Afterwards this worker can no longer open the pool: start a fresh worker. Throws if the directory is still
- * there, since `removeVfs` itself only logs a failed removal.
+ * Removes every entry of `dir`, recursively. Tries them all, then throws if any could not be removed. An entry
+ * already gone counts as removed.
  */
-export async function wipeOpfsDatabase(): Promise<void> {
-  const sqlite3 = await loadSqlite()
-  const poolUtil = await sqlite3.installOpfsSAHPoolVfs(OPFS_POOL_OPTIONS)
-  await poolUtil.removeVfs()
-  const root = await navigator.storage.getDirectory()
-  try {
-    await root.removeEntry(OPFS_POOL_DIRECTORY, { recursive: true })
-  } catch (error) {
-    if (!isNotFound(error)) throw error
+export async function removeAllEntries(dir: DirectoryLike): Promise<void> {
+  const names: string[] = []
+  for await (const name of dir.keys()) names.push(name)
+  let failure: unknown = null
+  for (const name of names) {
+    try {
+      await dir.removeEntry(name, { recursive: true })
+    } catch (error) {
+      if (!isNotFound(error)) failure ??= error
+    }
   }
+  if (failure) throw failure
+}
+
+/**
+ * Worker only. Deletes everything Life OS keeps in this origin's OPFS (Life OS is its only user): the pool
+ * directory with every database file, the pre-migration and pre-import copies, and anything else in the root.
+ * Every handle on the pool must be closed first. Afterwards this worker can no longer open the pool: start a fresh
+ * worker. Throws if anything is left, since `removeVfs` itself only logs a failed removal.
+ */
+export async function wipeOpfs(): Promise<void> {
+  try {
+    const sqlite3 = await loadSqlite()
+    const poolUtil = await sqlite3.installOpfsSAHPoolVfs(OPFS_POOL_OPTIONS)
+    // Releases the pool's access handles so its files can be removed.
+    await poolUtil.removeVfs()
+  } catch {
+    // The pool may never have opened (a database that failed to start); the files are removed below either way.
+  }
+  const root = (await navigator.storage.getDirectory()) as unknown as DirectoryLike
+  await removeAllEntries(root)
 }
 
 /** Worker only. Uses the opfs-sahpool VFS, which needs no SharedArrayBuffer. */

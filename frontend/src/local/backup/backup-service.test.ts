@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { openMemoryDatabase, type Database } from '../db/database'
+import { DatabaseBusyError, openMemoryDatabase, type Database } from '../db/database'
 import { MIGRATIONS, memorySnapshots, migrate, schemaVersion, type Migration } from '../db/migrations'
 import { LockService } from '../lock/lock-service'
 import { LocalRouter } from '../router'
@@ -16,9 +16,25 @@ const NOT_BACKUP = "This file isn't a Life OS backup."
 const DAMAGED = 'This backup file is damaged or incomplete.'
 const WRONG_PIN = "That PIN doesn't open this backup. Use the PIN you had when you made it."
 
-async function device({ pin = '111111', name = 'Sam', migrations = MIGRATIONS }: { pin?: string; name?: string; migrations?: Migration[] } = {}) {
-  const db = await openMemoryDatabase()
+/** `failImportsAfter`: importBytes works that many times, then throws (an OPFS write failing). */
+async function device({
+  pin = '111111',
+  name = 'Sam',
+  migrations = MIGRATIONS,
+  failImportsAfter,
+}: { pin?: string; name?: string; migrations?: Migration[]; failImportsAfter?: number } = {}) {
+  const real = await openMemoryDatabase()
+  const imports = { count: 0 }
+  const db: Database = {
+    ...real,
+    importBytes(bytes) {
+      imports.count++
+      if (failImportsAfter !== undefined && imports.count > failImportsAfter) throw new Error('The OPFS write failed.')
+      real.importBytes(bytes)
+    },
+  }
   await migrate(db, memorySnapshots(), migrations)
+  const importCopy = memorySnapshots()
   const clock = { now: new Date('2026-12-10T08:00:00.000Z') }
   const lock = new LockService(db, () => clock.now, { iterations: 1_000 })
   const router = new LocalRouter()
@@ -27,6 +43,7 @@ async function device({ pin = '111111', name = 'Sam', migrations = MIGRATIONS }:
     db,
     lock,
     snapshots: memorySnapshots(),
+    importCopy,
     erase: async () => {
       erased.count++
     },
@@ -39,7 +56,7 @@ async function device({ pin = '111111', name = 'Sam', migrations = MIGRATIONS }:
   db.exec('CREATE TABLE test_rows (note TEXT NOT NULL) STRICT')
   db.exec('INSERT INTO test_rows (note) VALUES (?), (?)', [`${name} one`, `${name} two`])
   const rows = () => db.all<{ note: string }>('SELECT note FROM test_rows ORDER BY note').map((r) => r.note)
-  return { db, lock, clock, call, rows, erased, pin }
+  return { db, lock, clock, call, rows, erased, pin, importCopy, imports }
 }
 
 const data = <T = Record<string, unknown>>(res: { json: unknown }) => (res.json as { data: T }).data
@@ -204,6 +221,104 @@ describe('backup import', () => {
   })
 })
 
+const RESTORE_INCOMPLETE = "The restore didn't finish. Close and reopen Life OS; it will try to put your data back."
+
+/** The rows a database file holds, read from a scratch copy. */
+async function rowsIn(bytes: Uint8Array) {
+  const scratch = await openMemoryDatabase()
+  scratch.importBytes(bytes)
+  return scratch.all<{ note: string }>('SELECT note FROM test_rows ORDER BY note').map((r) => r.note)
+}
+
+describe('durable copy of the current data during import', () => {
+  it('saves the current data durably before replacing it, and deletes the copy once the import has finished', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const b = await device({ pin: '222222', name: 'Kai' })
+    const saved: Uint8Array[] = []
+    const save = b.importCopy.save
+    b.importCopy.save = async (bytes) => {
+      // At save time the device must still hold its own data.
+      expect(b.rows()).toEqual(['Kai one', 'Kai two'])
+      saved.push(bytes)
+      await save(bytes)
+    }
+    expect((await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })).status).toBe(204)
+    expect(saved).toHaveLength(1)
+    expect(await rowsIn(saved[0]!)).toEqual(['Kai one', 'Kai two'])
+    expect(await b.importCopy.load()).toBeNull()
+  })
+
+  it('deletes the copy after a failure that was rolled back', async () => {
+    const a = await device()
+    a.db.exec('CREATE TABLE clash_marker (x TEXT) STRICT')
+    const file = await exportFrom(a)
+    const failing: Migration[] = [...MIGRATIONS, { version: MIGRATIONS.length + 1, name: 'clash', sql: 'CREATE TABLE clash_marker (x TEXT) STRICT;' }]
+    const b = await device({ pin: '222222', name: 'Kai', migrations: failing })
+    expect((await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })).status).toBe(422)
+    expect(await b.importCopy.load()).toBeNull()
+  })
+
+  it('refuses before touching anything when the copy cannot be saved', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const b = await device({ pin: '222222', name: 'Kai' })
+    b.importCopy.save = async () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    }
+    const res = await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })
+    expect(res.status).toBe(507)
+    expect(error(res).code).toBe('storage_full')
+    // Locked before the copy was taken; the device's own PIN still opens its unchanged data.
+    expect(b.lock.status()).toMatchObject({ state: 'locked' })
+    expect(await b.lock.unlock('222222')).toEqual({ state: 'unlocked' })
+    await untouched(b, 'Kai')
+  })
+
+  it('answers restore_incomplete, never "unchanged", and keeps the copy when the rollback fails', async () => {
+    const a = await device()
+    a.db.exec('CREATE TABLE clash_marker (x TEXT) STRICT')
+    const file = await exportFrom(a)
+    const failing: Migration[] = [...MIGRATIONS, { version: MIGRATIONS.length + 1, name: 'clash', sql: 'CREATE TABLE clash_marker (x TEXT) STRICT;' }]
+    // The first import (the backup) works; every later one fails, so neither migrate nor the rollback can put data back.
+    const b = await device({ pin: '222222', name: 'Kai', migrations: failing, failImportsAfter: 1 })
+    const res = await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })
+    expect(res.status).toBe(500)
+    expect(error(res)).toEqual({ code: 'restore_incomplete', message: RESTORE_INCOMPLETE })
+    const copy = await b.importCopy.load()
+    expect(copy).not.toBeNull()
+    expect(await rowsIn(copy!)).toEqual(['Kai one', 'Kai two'])
+    expect(b.lock.status()).toMatchObject({ state: 'locked' })
+  })
+})
+
+describe('start-up after an import that did not finish', () => {
+  it('puts the pre-import copy back before migrating, drops the backup\'s snapshot, and says so', async () => {
+    const own = await device({ name: 'Kai' })
+    const ownBytes = own.db.exportBytes()
+    // What the device holds after the tab was killed mid-import: the backup's data.
+    const half = await device({ name: 'Sam' })
+    const stored = half.db
+    const importCopy = memorySnapshots()
+    await importCopy.save(ownBytes)
+    const snaps = memorySnapshots()
+    await snaps.save(half.db.exportBytes()) // the backup's own pre-migration copy, which must not win
+    const client = startLocalClient(() => fakeWorker({ open: async () => stored, snapshots: () => snaps, importCopy: () => importCopy }))
+    for (let i = 0; i < 200 && client.state().kind !== 'ready'; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(client.state()).toMatchObject({ kind: 'ready', importRestored: true, migration: { status: 'current' } })
+    expect(stored.all<{ note: string }>('SELECT note FROM test_rows ORDER BY note').map((r) => r.note)).toEqual(['Kai one', 'Kai two'])
+    expect(await importCopy.load()).toBeNull()
+    expect(await snaps.load()).toBeNull()
+  })
+
+  it('reports nothing when there is no copy', async () => {
+    const db = await openMemoryDatabase()
+    const client = startLocalClient(() => fakeWorker({ open: async () => db, snapshots: memorySnapshots }))
+    for (let i = 0; i < 200 && client.state().kind !== 'ready'; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(client.state()).toMatchObject({ kind: 'ready', importRestored: false })
+  })
+})
+
 describe('backup inspect', () => {
   it('summarises the header without a PIN', async () => {
     const a = await device()
@@ -309,5 +424,88 @@ describe('erase', () => {
     client.retry()
     await until('ready')
     expect(data(await client.request({ method: 'GET', path: '/local/lock' }))).toMatchObject({ state: 'no_pin' })
+  })
+
+  it('erases a device whose database will not open; the fresh worker reaches no_pin', async () => {
+    let broken = true
+    const wipes: string[] = []
+    const deps = {
+      open: async () => {
+        if (broken) throw new Error('file is not a database')
+        return openMemoryDatabase()
+      },
+      snapshots: memorySnapshots,
+      wipe: async () => {
+        wipes.push('wiped')
+        broken = false
+      },
+    }
+    const client = startLocalClient(() => fakeWorker(deps))
+    const until = async (kind: string) => {
+      for (let i = 0; i < 200 && client.state().kind !== kind; i++) await new Promise((r) => setTimeout(r, 5))
+      expect(client.state().kind).toBe(kind)
+    }
+    await until('failed')
+    expect((await client.request({ method: 'GET', path: '/local/lock' })).status).toBe(503)
+
+    const refused = await client.request({ method: 'POST', path: '/local/erase', body: { confirm: 'erase' } })
+    expect(refused.status).toBe(422)
+    expect(wipes).toEqual([])
+
+    expect((await client.request({ method: 'POST', path: '/local/erase', body: { confirm: 'ERASE' } })).status).toBe(204)
+    expect(wipes).toEqual(['wiped'])
+    client.retry()
+    await until('ready')
+    expect(data(await client.request({ method: 'GET', path: '/local/lock' }))).toMatchObject({ state: 'no_pin' })
+  })
+
+  it('does not erase while another tab holds the database', async () => {
+    const wipes: string[] = []
+    const client = startLocalClient(() =>
+      fakeWorker({
+        open: async () => {
+          throw new DatabaseBusyError()
+        },
+        snapshots: memorySnapshots,
+        wipe: async () => {
+          wipes.push('wiped')
+        },
+      }),
+    )
+    for (let i = 0; i < 200 && client.state().kind !== 'busy'; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(client.state().kind).toBe('busy')
+    expect((await client.request({ method: 'POST', path: '/local/erase', body: { confirm: 'ERASE' } })).status).toBe(503)
+    expect(wipes).toEqual([])
+  })
+
+  it('deletes both copies before the files, so a part-way failure cannot bring data back', async () => {
+    const db = await openMemoryDatabase()
+    await migrate(db, memorySnapshots())
+    const snaps = memorySnapshots()
+    const importCopy = memorySnapshots()
+    const order: string[] = []
+    const watch = (name: string, copy: typeof snaps) => {
+      const clear = copy.clear
+      copy.clear = async () => {
+        order.push(name)
+        await clear()
+      }
+    }
+    watch('pre-migration', snaps)
+    watch('pre-import', importCopy)
+    const client = startLocalClient(() =>
+      fakeWorker({
+        open: async () => db,
+        snapshots: () => snaps,
+        importCopy: () => importCopy,
+        wipe: async () => {
+          order.push('files')
+        },
+      }),
+    )
+    for (let i = 0; i < 200 && client.state().kind !== 'ready'; i++) await new Promise((r) => setTimeout(r, 5))
+    order.length = 0
+    expect((await client.request({ method: 'POST', path: '/local/erase', body: { confirm: 'ERASE' } })).status).toBe(204)
+    expect(order).toEqual(['pre-migration', 'pre-import', 'files'])
   })
 })

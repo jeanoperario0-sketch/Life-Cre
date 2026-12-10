@@ -4,10 +4,12 @@ import type { LocalRequest, LocalResponse } from './router'
 export type WorkerState =
   | { kind: 'starting' }
   | { kind: 'busy' }
-  | { kind: 'ready'; migration: MigrationOutcome; setup: boolean }
+  /** `importRestored`: a backup import did not finish, so the data from before it was put back at start. */
+  | { kind: 'ready'; migration: MigrationOutcome; setup: boolean; importRestored?: boolean }
   | { kind: 'failed'; message: string }
 
-export type ToWorker = { type: 'request'; id: number; req: LocalRequest } | { type: 'retry' }
+export type LocalRequestMessage = { type: 'request'; id: number; req: LocalRequest }
+export type ToWorker = LocalRequestMessage | { type: 'retry' }
 
 export type FromWorker =
   | { type: 'state'; state: WorkerState }

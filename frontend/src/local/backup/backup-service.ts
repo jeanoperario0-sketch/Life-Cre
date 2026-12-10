@@ -10,14 +10,18 @@ import { BackupFormatError, decodeBackup, encodeBackup, fromBase64, readHeader, 
 /**
  * Backup, restore and erase (worker side).
  *
- * Restore replaces the current database only after the whole file has decrypted and every check has passed; if
- * anything fails after that, the copy taken just before is put back. Nothing here logs: files hold member data.
+ * Restore replaces the current database only after the whole file has decrypted and every check has passed. Just
+ * before, the current database is saved to its own durable file (`importCopy`, pre-import.sqlite3): if anything fails
+ * after that, the copy is put back; if even that fails, or the tab dies part-way, the next start puts it back
+ * (host.ts). The copy is deleted only once the import has fully finished. Nothing here logs: files hold member data.
  */
 
 export interface BackupDeps {
   db: Database
   lock: LockService
   snapshots: Snapshots
+  /** Durable copy of the current data while an import replaces it. */
+  importCopy: Snapshots
   /** Closes the database and deletes every Life OS file on this device. */
   erase: () => Promise<void>
   migrations?: Migration[]
@@ -44,6 +48,15 @@ const MESSAGES = {
 const refuse = (code: keyof typeof MESSAGES) => new LocalError(422, code, MESSAGES[code])
 const fieldError = (field: string, message: string) =>
   new LocalError(422, 'validation_failed', 'Some fields need attention.', { [field]: [message] })
+/** The rollback itself failed: the device may hold part of the backup. Never claims the data is unchanged. */
+const restoreIncomplete = () =>
+  new LocalError(500, 'restore_incomplete', "The restore didn't finish. Close and reopen Life OS; it will try to put your data back.")
+
+/** null when `body` confirms erase with the exact word, otherwise the 422 to answer. Used by the host too. */
+export function eraseRefusal(body: unknown): LocalError | null {
+  const confirm = (body as { confirm?: unknown } | null | undefined)?.confirm
+  return confirm === ERASE_WORD ? null : fieldError('confirm', 'Type ERASE to confirm.')
+}
 
 /** Realm-safe: a Uint8Array that crossed a worker boundary may come from another global. */
 const isBytes = (value: unknown): value is Uint8Array => Object.prototype.toString.call(value) === '[object Uint8Array]'
@@ -98,7 +111,7 @@ function requireKeys(ctx: HandlerContext): KeyRing {
   return ctx.keys
 }
 
-export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots, erase, migrations = MIGRATIONS }: BackupDeps): void {
+export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots, importCopy, erase, migrations = MIGRATIONS }: BackupDeps): void {
   const latest = migrations.reduce((max, m) => Math.max(max, m.version), 0)
 
   /** The plain header, checked for a version this app can open. */
@@ -173,9 +186,14 @@ export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots,
     if (!database || version === null) throw refuse('damaged')
     if (version > latest) throw refuse('backup_too_new')
 
-    // 2. Replace. The current key leaves memory first, so no request can write under it into the restored data.
-    const previous = db.exportBytes()
+    // 2. Lock, then keep the current data durably. Locking first means no request can write after the copy is
+    //    taken (that write would be missing from it) or, later, write under the old key into the restored data.
+    //    If the copy cannot be saved, nothing has changed but the lock (storage full answers 507).
     lock.lock()
+    const previous = db.exportBytes()
+    await importCopy.save(previous)
+
+    // 3. Replace.
     try {
       db.importBytes(database)
       const outcome = await migrate(db, snapshots, migrations)
@@ -192,11 +210,15 @@ export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots,
         // The data now is the backup's, so that backup is the latest one.
         setLastBackupAt(db, header.created_at)
       })
+      // 4. Done: only now may the copy go. Should deleting it fail, the import is rolled back below like any failure.
+      await importCopy.clear()
     } catch (error) {
+      // Put the member's data back. The copy is deleted only after that worked; otherwise the next start uses it.
       try {
         db.importBytes(previous)
+        await importCopy.clear()
       } catch {
-        // Nothing more can be done here; the first error is the one to report.
+        throw restoreIncomplete()
       }
       if (error instanceof LocalError || isStorageFullError(error)) throw error
       throw refuse('damaged')
@@ -205,8 +227,8 @@ export function registerBackupRoutes(router: LocalRouter, { db, lock, snapshots,
   })
 
   router.register('POST', '/local/erase', async (ctx) => {
-    const confirm = (ctx.body as { confirm?: unknown } | null | undefined)?.confirm
-    if (confirm !== ERASE_WORD) throw fieldError('confirm', 'Type ERASE to confirm.')
+    const refusal = eraseRefusal(ctx.body)
+    if (refusal) throw refusal
     await erase()
     return noContent()
   })

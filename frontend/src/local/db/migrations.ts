@@ -56,20 +56,22 @@ export function memorySnapshots(): Snapshots {
 }
 
 const SNAPSHOT_FILE = 'pre-migration.sqlite3'
+/** The member's data from just before a backup import replaced it; see backup-service. */
+export const PRE_IMPORT_FILE = 'pre-import.sqlite3'
 
-/** Worker only: keeps the copy as a plain file in the origin's OPFS root. */
-export function opfsSnapshots(): Snapshots {
+/** Worker only: keeps one copy as a plain file in the origin's OPFS root. */
+export function opfsFileCopy(fileName: string): Snapshots {
   const root = () => navigator.storage.getDirectory()
   return {
     async save(bytes) {
-      const handle = await (await root()).getFileHandle(SNAPSHOT_FILE, { create: true })
+      const handle = await (await root()).getFileHandle(fileName, { create: true })
       const writable = await handle.createWritable()
       await writable.write(bytes as BufferSource)
       await writable.close()
     },
     async load() {
       try {
-        const handle = await (await root()).getFileHandle(SNAPSHOT_FILE)
+        const handle = await (await root()).getFileHandle(fileName)
         return new Uint8Array(await (await handle.getFile()).arrayBuffer())
       } catch (error) {
         if (error instanceof DOMException && error.name === 'NotFoundError') return null
@@ -78,12 +80,22 @@ export function opfsSnapshots(): Snapshots {
     },
     async clear() {
       try {
-        await (await root()).removeEntry(SNAPSHOT_FILE)
+        await (await root()).removeEntry(fileName)
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
       }
     },
   }
+}
+
+/** Worker only: the pre-migration copy. */
+export function opfsSnapshots(): Snapshots {
+  return opfsFileCopy(SNAPSHOT_FILE)
+}
+
+/** Worker only: the pre-import copy. */
+export function opfsImportCopy(): Snapshots {
+  return opfsFileCopy(PRE_IMPORT_FILE)
 }
 
 export async function migrate(

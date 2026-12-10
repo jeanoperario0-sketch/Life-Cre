@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPoolBusyError, openMemoryDatabase } from './database'
+import { isPoolBusyError, openMemoryDatabase, removeAllEntries } from './database'
 
 describe('memory database', () => {
   it('stores and reads rows', async () => {
@@ -91,5 +91,35 @@ describe('isPoolBusyError', () => {
     expect(isPoolBusyError(named('QuotaExceededError'))).toBe(false)
     expect(isPoolBusyError(new Error('boom'))).toBe(false)
     expect(isPoolBusyError('NoModificationAllowedError')).toBe(false)
+  })
+})
+
+/** A stand-in for the OPFS root: names to (nested) entries. */
+function fakeDirectory(names: string[], { stuck = [] as string[] } = {}) {
+  const entries = new Set(names)
+  return {
+    entries,
+    async *keys() {
+      for (const name of [...entries]) yield name
+    },
+    async removeEntry(name: string, options?: { recursive?: boolean }) {
+      if (!options?.recursive) throw new Error('must be recursive')
+      if (stuck.includes(name)) throw new DOMException('The file is in use.', 'NoModificationAllowedError')
+      if (!entries.delete(name)) throw new DOMException('Gone.', 'NotFoundError')
+    },
+  }
+}
+
+describe('removeAllEntries (erase)', () => {
+  it('removes every entry Life OS owns in the OPFS root: the pool, both copies and anything else', async () => {
+    const root = fakeDirectory(['.lifeos', 'pre-migration.sqlite3', 'pre-import.sqlite3', 'files'])
+    await removeAllEntries(root)
+    expect([...root.entries]).toEqual([])
+  })
+
+  it('throws when an entry cannot be removed, after trying the others', async () => {
+    const root = fakeDirectory(['.lifeos', 'pre-import.sqlite3'], { stuck: ['.lifeos'] })
+    await expect(removeAllEntries(root)).rejects.toThrow()
+    expect([...root.entries]).toEqual(['.lifeos'])
   })
 })

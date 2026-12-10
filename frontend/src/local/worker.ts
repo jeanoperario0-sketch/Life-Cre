@@ -1,13 +1,14 @@
 /// <reference lib="webworker" />
-import { openOpfsDatabase, wipeOpfsDatabase } from './db/database'
-import { opfsSnapshots } from './db/migrations'
+import { openOpfsDatabase, wipeOpfs } from './db/database'
+import { opfsImportCopy, opfsSnapshots } from './db/migrations'
 import { createHost } from './host'
 import type { FromWorker, ToWorker } from './protocol'
 
 const handle = createHost({
   open: openOpfsDatabase,
   snapshots: opfsSnapshots,
-  wipe: wipeOpfsDatabase,
+  importCopy: opfsImportCopy,
+  wipe: wipeOpfs,
   post: (message: FromWorker) => self.postMessage(message),
 })
 self.addEventListener('message', (event: MessageEvent<ToWorker>) => handle(event.data))

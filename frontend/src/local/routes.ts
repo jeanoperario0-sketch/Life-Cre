@@ -11,6 +11,8 @@ export interface RouteDeps {
   lock: LockService
   /** Where `migrate` keeps its pre-migration copy; a restored backup is migrated with it. */
   snapshots: Snapshots
+  /** Durable copy of the current data while a backup import replaces it (pre-import.sqlite3). */
+  importCopy: Snapshots
   /** Closes the database and deletes every Life OS file on this device (the host owns the files). */
   erase: () => Promise<void>
   /** Tests only: the migrations a restored backup is brought up to. Defaults to MIGRATIONS. */

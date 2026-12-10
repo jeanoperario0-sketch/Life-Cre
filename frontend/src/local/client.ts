@@ -21,6 +21,9 @@ export interface WorkerLike {
 
 const FAILED_MESSAGE = "Life OS can't open its data on this device."
 
+/** Erase still goes to a worker whose database failed to open, so the member can always start again. */
+const isErase = (req: LocalRequest) => req.method === 'POST' && req.path.split('?')[0] === '/local/erase'
+
 /** Pass a factory so `retry()` can start a fresh worker (a failed SQLite init is cached inside the old one). */
 export function startLocalClient(worker?: WorkerLike | (() => WorkerLike)): LocalClient {
   const create: () => WorkerLike =
@@ -31,6 +34,8 @@ export function startLocalClient(worker?: WorkerLike | (() => WorkerLike)): Loca
         : () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   let w: WorkerLike
   let state: WorkerState = { kind: 'starting' }
+  /** The worker itself died (error event): nothing will answer, not even erase. */
+  let crashed = false
   let nextId = 1
   const listeners = new Set<() => void>()
   const pending = new Map<number, (r: LocalResponse) => void>()
@@ -56,6 +61,7 @@ export function startLocalClient(worker?: WorkerLike | (() => WorkerLike)): Loca
 
   function attach(target: WorkerLike) {
     w = target
+    crashed = false
     target.addEventListener('message', (event) => {
       if (target !== w) return
       const message = event.data
@@ -65,11 +71,13 @@ export function startLocalClient(worker?: WorkerLike | (() => WorkerLike)): Loca
         pending.delete(message.id)
       }
     })
-    const crashed = () => {
-      if (target === w) setState({ kind: 'failed', message: FAILED_MESSAGE })
+    const onCrash = () => {
+      if (target !== w) return
+      crashed = true
+      setState({ kind: 'failed', message: FAILED_MESSAGE })
     }
-    target.addEventListener('error', crashed)
-    target.addEventListener('messageerror', crashed)
+    target.addEventListener('error', onCrash)
+    target.addEventListener('messageerror', onCrash)
   }
 
   attach(create())
@@ -81,11 +89,12 @@ export function startLocalClient(worker?: WorkerLike | (() => WorkerLike)): Loca
       return () => listeners.delete(l)
     },
     request(req) {
-      if (state.kind === 'busy' || state.kind === 'failed') return Promise.resolve(UNAVAILABLE)
+      const eraseAfterFailure = state.kind === 'failed' && !crashed && isErase(req)
+      if (state.kind === 'busy' || (state.kind === 'failed' && !eraseAfterFailure)) return Promise.resolve(UNAVAILABLE)
       return new Promise((resolve) => {
         const id = nextId++
         pending.set(id, resolve)
-        if (state.kind === 'ready') w.postMessage({ type: 'request', id, req })
+        if (state.kind === 'ready' || eraseAfterFailure) w.postMessage({ type: 'request', id, req })
         else queued.push({ id, req })
       })
     },

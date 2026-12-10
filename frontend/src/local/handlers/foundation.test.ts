@@ -15,7 +15,7 @@ async function harness() {
   const clock = { now: new Date('2026-12-10T15:30:00.000Z') }
   const lock = new LockService(db, () => clock.now, { iterations: 1_000 })
   const router = new LocalRouter()
-  registerRoutes(router, { db, lock, snapshots: memorySnapshots(), erase: async () => {} })
+  registerRoutes(router, { db, lock, snapshots: memorySnapshots(), importCopy: memorySnapshots(), erase: async () => {} })
   const call = (method: HttpMethod, path: string, body?: unknown) =>
     router.dispatch({ method, path, body }, { db, now: clock.now, keys: lock.keys() })
   const data = <T = Record<string, unknown>>(res: { json: unknown }) => (res.json as { data: T }).data
