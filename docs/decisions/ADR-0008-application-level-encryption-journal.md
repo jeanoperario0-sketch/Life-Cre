@@ -1,6 +1,6 @@
 # ADR-0008: Application-level encryption for journal entries, drafts, and notes
 
-- **Status:** Accepted — owner chose option (b) on 2026-12-02 (OQ-11)
+- **Status:** Accepted — owner chose option (b) on 2026-12-02 (OQ-11). **Amended by ADR-0027** (owner, 2026-12-10): the same fields are encrypted with a key kept on the device and unwrapped by the PIN.
 - **Date:** 2026-12-01
 - **Deciders:** Owner (decision), Architect (proposal)
 - **Related:** NFR-SEC-014, FR-JRN-004, T-14, T-15, RSK-11, PB-11

@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "icons": "node scripts/render-icons.mjs",
     "check:precache": "node scripts/check-precache.mjs",
+    "publish:site": "node scripts/publish-site.mjs",
     "cap:sync": "npm run build && cap sync",
     "cap:android": "npm run cap:sync && cap open android",
     "cap:ios": "npm run cap:sync && cap open ios"

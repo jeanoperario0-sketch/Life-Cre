@@ -5,7 +5,14 @@
 | Phase | 02 |
 | Version | 1.0 (draft for owner review) |
 | Date | 2026-12-01 |
-| Decisions | ADR-0015 |
+| Decisions | ADR-0015 (amended by ADR-0027) |
+
+> **Changed by ADR-0027 (2026-12-10).** Life OS is now offline-first on one device, and this design is kept for
+> history. There is no `/api` and no Capacitor release; member data is stored on the device in SQLite. The service
+> worker is cache-first: it precaches every app file with paths relative to `sw.js`, serves every page from the
+> cached `index.html`, never caches `version.json`, and takes a new version only through a service-worker update
+> applied on Reload. Current behaviour: [14 — Offline, on one device](14-offline-local-first.md) and
+> `docs/operations/pwa.md`.
 
 One React build serves three targets: browser, installed PWA (R1), and Capacitor shells for Android and iOS (R3). Platform behavior differs; this document lists what changes per target and what the platforms cannot do.
 

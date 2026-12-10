@@ -1,6 +1,6 @@
 # ADR-0026: Home server on the owner's PC, reached over Tailscale
 
-- **Status:** Accepted (owner, 2026-12-02: "server on my PC", free). Interim until hosting is chosen (OQ-06).
+- **Status:** **Superseded by ADR-0027 for member data and runtime** (owner, 2026-12-10). Was: Accepted (owner, 2026-12-02: "server on my PC", free). Interim until hosting is chosen (OQ-06).
 - **Date:** 2026-12-02
 - **Deciders:** Owner; Architect
 - **Related:** ADR-0016, ADR-0024, ADR-0025, OQ-01, OQ-06, NFR-BAK-001..005, `docs/operations/home-server.md`

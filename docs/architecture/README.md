@@ -27,9 +27,15 @@
 | 12 | [Optional AI assistant: proposal and privacy review](12-ai-assistant-proposal.md) | Phase 12 proposal, not built: data flow, consent UX, threat model, provider abstraction, test plan, cost estimate, owner decisions |
 | 13 | [Release QA report](13-release-qa-report.md) | Phase 13: test results, security, privacy, performance, accessibility, browsers, migrations, backup; severity-ranked defects; residual risks. Not a certification. Phase 14 status of the release defects in §7 |
 | — | [Operations](../operations/README.md) | Phase 14: production images, deployment definition, secrets, database backups and restore, runtime services, CI/CD, monitoring, PWA, mobile scaffold, runbooks, release notes, go/no-go (ADR-0024) |
-| ADR | [Decision index](../decisions/README.md) | ADR-0001 to ADR-0023 |
+| 14 | [Offline, on one device](14-offline-local-first.md) | ADR-0027: on-device SQLite in a worker, lock rules, backup file format, cache-first updates, publishing to GitHub Pages, retired server and APK pieces still in the repository |
+| ADR | [Decision index](../decisions/README.md) | ADR-0001 to ADR-0027 |
 
 ## Architecture at a glance
+
+> **Since 2026-12-10 (ADR-0027) Life OS runs offline on one device:** data in on-device SQLite, a PIN lock, encrypted
+> backups, an installable web app served from GitHub Pages, no server. The server-based design below and in 01–13 is
+> kept for history and as the source of the business rules being moved to the device. Start at
+> [14 — Offline, on one device](14-offline-local-first.md).
 
 - **Style:** modular monolith, one Laravel API + one React SPA, monorepo (ADR-0001).
 - **Boundaries:** 18 domains in 5 layers, downward-only dependencies, enforced by deptrac and dependency-cruiser in CI (ADR-0002).

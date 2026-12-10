@@ -1,6 +1,6 @@
 # ADR-0003: Authentication with Fortify and Sanctum — cookies for web, tokens for native
 
-- **Status:** Accepted, except session lifetime (P-06) which is **Proposed — owner approval required (OQ-22)**
+- **Status:** Accepted, except session lifetime (P-06) which is **Proposed — owner approval required (OQ-22)**. **Amended by ADR-0027** (owner, 2026-12-10): no sign-in on the device; a PIN lock replaces it.
 - **Date:** 2026-12-01
 - **Deciders:** Architect (Phase 02); owner for OQ-21, OQ-22
 - **Related:** FR-CORE-001..008, NFR-SEC-002..007, ARCH §2
