@@ -4,6 +4,8 @@ export interface LocalResponse {
   status: number
   /** undefined for 204 */
   json: unknown
+  /** Raw Retry-After header; only the HTTP transport sets it. */
+  retryAfter?: string
 }
 
 export class LocalError extends Error {

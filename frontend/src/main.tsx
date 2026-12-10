@@ -4,20 +4,22 @@ import { createBrowserRouter, RouterProvider } from 'react-router'
 import './index.css'
 import { AppProviders } from '@/app/providers'
 import { routes } from '@/app/router'
-import { NotConnectedScreen, isUnconnectedAppBuild } from '@/pwa/not-connected'
+import { setLocalClient, startLocalClient } from '@/local/client'
+import { localTransport } from '@/local/transport'
 import { registerPwa } from '@/pwa/pwa'
+import { setApiTransport } from '@/services/api-client'
+
+const client = startLocalClient()
+setLocalClient(client)
+setApiTransport(localTransport(client))
 
 const router = createBrowserRouter(routes)
 registerPwa()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isUnconnectedAppBuild() ? (
-      <NotConnectedScreen />
-    ) : (
-      <AppProviders>
-        <RouterProvider router={router} />
-      </AppProviders>
-    )}
+    <AppProviders>
+      <RouterProvider router={router} />
+    </AppProviders>
   </StrictMode>,
 )

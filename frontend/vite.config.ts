@@ -16,6 +16,8 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
+  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
+  worker: { format: 'es' },
   server: {
     // Same-origin API in development: proxy to the Laravel backend (ADR-0003).
     proxy: {
