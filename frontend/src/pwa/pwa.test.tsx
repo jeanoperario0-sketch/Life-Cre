@@ -8,6 +8,7 @@ import type { Plugin } from 'vite'
 import { APP_BUILD, APP_VERSION } from '@/lib/app-version'
 import { applyUpdate, checkForUpdate, needsManualInstall, pwaTesting, type InstallPromptEvent } from './pwa'
 import { lifeosCsp, lifeosServiceWorker, precacheList } from './vite-plugin'
+import { fakeRegistration, fakeServiceWorker, stubServiceWorkerContainer } from '@/test/service-worker'
 import { ANDROID_APK_URL, offersAndroidApp } from './android'
 
 afterEach(() => pwaTesting.reset())
@@ -214,41 +215,13 @@ describe('content security policy (no member data leaves the device)', () => {
 })
 
 describe('checking for updates', () => {
-  type Listener = () => void
-  /** A service worker stand-in whose state the test moves along. */
-  function fakeWorker(state: ServiceWorkerState) {
-    const listeners: Listener[] = []
-    return {
-      state,
-      postMessage: vi.fn(),
-      addEventListener: (_type: string, fn: Listener) => void listeners.push(fn),
-      removeEventListener: (_type: string, fn: Listener) => void listeners.splice(listeners.indexOf(fn), 1),
-      moveTo(next: ServiceWorkerState) {
-        this.state = next
-        listeners.slice().forEach((l) => l())
-      },
-    }
-  }
-  /** A registration whose update() finds `found` (or nothing). */
-  function fakeRegistration(found: ReturnType<typeof fakeWorker> | null, onUpdate?: (worker: ReturnType<typeof fakeWorker>) => void) {
-    const registration = {
-      installing: null as ReturnType<typeof fakeWorker> | null,
-      waiting: null as ReturnType<typeof fakeWorker> | null,
-      update: vi.fn(async () => {
-        if (!found) return
-        registration.installing = found
-        onUpdate?.(found)
-      }),
-    }
-    return registration
-  }
   const published = (version: string, build = APP_BUILD) => vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ version, build }))
-  const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+  let restoreContainer: (() => void) | undefined
 
   afterEach(() => {
     vi.restoreAllMocks()
-    if (original) Object.defineProperty(navigator, 'serviceWorker', original)
-    else delete (navigator as { serviceWorker?: unknown }).serviceWorker
+    restoreContainer?.()
+    restoreContainer = undefined
   })
 
   it('fetches only the version file under the base path, never from the cache', async () => {
@@ -259,14 +232,10 @@ describe('checking for updates', () => {
   })
 
   it('says available only once the new version has downloaded, and Reload then activates it', async () => {
-    const controllerchange: Listener[] = []
-    Object.defineProperty(navigator, 'serviceWorker', {
-      configurable: true,
-      value: { controller: {}, addEventListener: (_t: string, fn: Listener) => void controllerchange.push(fn) },
-    })
+    restoreContainer = stubServiceWorkerContainer()
     published('99.0.0')
-    const worker = fakeWorker('installing')
-    pwaTesting.setRegistration(fakeRegistration(worker, (w) => setTimeout(() => w.moveTo('installed'), 5)))
+    const worker = fakeServiceWorker('installing')
+    pwaTesting.setRegistration(fakeRegistration(worker, { onUpdate: (w) => setTimeout(() => w.moveTo('installed'), 5) }))
     expect(await checkForUpdate()).toBe('available')
     applyUpdate()
     expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
@@ -274,7 +243,7 @@ describe('checking for updates', () => {
 
   it('says downloading while the new version is still on its way', async () => {
     published('99.0.0')
-    pwaTesting.setRegistration(fakeRegistration(fakeWorker('installing')))
+    pwaTesting.setRegistration(fakeRegistration(fakeServiceWorker('installing')))
     expect(await checkForUpdate(20)).toBe('downloading')
   })
 
@@ -286,8 +255,28 @@ describe('checking for updates', () => {
 
   it('says error when the download fails', async () => {
     published('99.0.0')
-    pwaTesting.setRegistration(fakeRegistration(fakeWorker('installing'), (w) => setTimeout(() => w.moveTo('redundant'), 5)))
+    pwaTesting.setRegistration(fakeRegistration(fakeServiceWorker('installing'), { onUpdate: (w) => setTimeout(() => w.moveTo('redundant'), 5) }))
     expect(await checkForUpdate()).toBe('error')
+  })
+
+  it('finds the registration itself when the page is controlled but registration has not finished', async () => {
+    published('99.0.0')
+    const worker = fakeServiceWorker('installed')
+    restoreContainer = stubServiceWorkerContainer({ registration: fakeRegistration(null, { waiting: worker }) })
+    expect(await checkForUpdate(20)).toBe('available')
+    applyUpdate()
+    expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+  })
+
+  it('never says available for a controlled page whose registration cannot be found', async () => {
+    published('99.0.0')
+    restoreContainer = stubServiceWorkerContainer({ registration: undefined })
+    expect(await checkForUpdate(20)).toBe('downloading')
+  })
+
+  it('says available without a service worker at all, where a reload loads the new version', async () => {
+    published('99.0.0')
+    expect(await checkForUpdate(20)).toBe('available')
   })
 
   it('says available without waiting when an update is already waiting', async () => {

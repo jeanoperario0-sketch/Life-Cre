@@ -69,6 +69,21 @@ describe('migrate', () => {
     expect(await snapshots.load()).toBeNull()
   })
 
+  it("leaves a newer version's unfinished-update copy in place and never opens newer data", async () => {
+    const newer = await openMemoryDatabase()
+    newer.exec("CREATE TABLE a (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO a (v) VALUES ('newer, before its update'); PRAGMA user_version = 5;")
+    const snapshots = memorySnapshots()
+    const copy = newer.exportBytes()
+    await snapshots.save(copy)
+    // The newer app stopped part-way through its own migration to 6.
+    const db = await openMemoryDatabase()
+    db.exec('CREATE TABLE half (id INTEGER); PRAGMA user_version = 6;')
+    const before = db.exportBytes()
+    expect(await migrate(db, snapshots, fake)).toEqual({ status: 'newer', from: 5, known: 2 })
+    expect(db.exportBytes()).toEqual(before)
+    expect(await snapshots.load()).toEqual(copy)
+  })
+
   it('foundation migration creates profile, lock and app_settings', async () => {
     const db = await openMemoryDatabase()
     const outcome = await migrate(db, memorySnapshots())

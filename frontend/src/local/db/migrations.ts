@@ -66,6 +66,11 @@ export async function loadValidCopy(copy: Snapshots): Promise<Uint8Array | null>
   return null
 }
 
+/** The user_version stored in an SQLite file's header (bytes 60-63, big-endian), without opening it. */
+export function copyVersion(bytes: Uint8Array): number {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(60)
+}
+
 export function schemaVersion(db: Database): number {
   return Number(db.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
 }
@@ -133,7 +138,11 @@ export async function migrate(
   snapshots: Snapshots,
   migrations: Migration[] = MIGRATIONS,
 ): Promise<MigrationOutcome> {
+  const known = migrations.reduce((max, m) => Math.max(max, m.version), 0)
   const left = await loadValidCopy(snapshots)
+  // A copy left by a newer Life OS whose update stopped part-way: only that newer version may restore it. Keep it,
+  // and do not open the data here.
+  if (left && copyVersion(left) > known) return { status: 'newer', from: copyVersion(left), known }
   if (left) {
     // A previous run stopped part-way through a migration: go back to the state before it.
     db.importBytes(left)
@@ -142,7 +151,6 @@ export async function migrate(
   }
 
   const from = schemaVersion(db)
-  const known = migrations.reduce((max, m) => Math.max(max, m.version), 0)
   if (from > known) return { status: 'newer', from, known }
   const pending = migrations.filter((m) => m.version > from).sort((a, b) => a.version - b.version)
   if (pending.length === 0) return { status: 'current', from, to: from }

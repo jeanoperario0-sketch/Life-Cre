@@ -6,6 +6,7 @@ import { axeViolations, renderRoute } from '@/test/render'
 import { server } from '@/test/server'
 import { APP_BUILD, APP_VERSION } from '@/lib/app-version'
 import { pwaTesting, type InstallPromptEvent } from '@/pwa/pwa'
+import { fakeRegistration, fakeServiceWorker, stubServiceWorkerContainer } from '@/test/service-worker'
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1'
 
@@ -60,14 +61,22 @@ describe('Settings → App', () => {
     expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument()
   })
 
-  it('offers Reload when a new version is ready', async () => {
+  it('offers Reload once the new version has downloaded, and Reload switches to it', async () => {
     const user = userEvent.setup()
     server.use(http.get('*/version.json', () => HttpResponse.json({ version: '99.0.0', build: 'f00ba12' })))
-    const { container } = renderRoute('/settings/app')
-    await user.click(await screen.findByRole('button', { name: 'Check for updates' }))
-    const result = (await screen.findByText('A new version is ready')).closest('[role="status"]') as HTMLElement
-    expect(within(result).getByRole('button', { name: 'Reload' })).toBeInTheDocument()
-    expect(await axeViolations(container)).toEqual([])
+    const restore = stubServiceWorkerContainer()
+    try {
+      const worker = fakeServiceWorker('installing')
+      pwaTesting.setRegistration(fakeRegistration(worker, { onUpdate: (w) => setTimeout(() => w.moveTo('installed'), 5) }))
+      const { container } = renderRoute('/settings/app')
+      await user.click(await screen.findByRole('button', { name: 'Check for updates' }))
+      const result = (await screen.findByText('A new version is ready')).closest('[role="status"]') as HTMLElement
+      await user.click(within(result).getByRole('button', { name: 'Reload' }))
+      expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+      expect(await axeViolations(container)).toEqual([])
+    } finally {
+      restore()
+    }
   })
 
   it('says a new version is downloading when it has not arrived yet', async () => {

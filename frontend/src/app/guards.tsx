@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { CircleAlert, Copy } from 'lucide-react'
 import { toast } from 'sonner'
@@ -12,6 +12,7 @@ import { useLockStatus } from '@/modules/lock/api'
 import { ApiError } from '@/services/api-client'
 import { clearMemberData } from '@/services/query-client'
 import { useQueryClient } from '@tanstack/react-query'
+import { reloadToNewestVersion } from '@/pwa/pwa'
 import { AppLayout } from '@/app/layouts/app-layout'
 
 /*
@@ -49,6 +50,37 @@ function WorkerScreen({ icon, title, children }: { icon: ReactNode; title: strin
 const retry = () => getLocalClient()?.retry()
 
 /** What to show for a worker that is not ready; null once it is. */
+const NEWER_PROGRESS: Record<'working' | 'downloading' | 'error', string> = {
+  working: 'Getting the newer version…',
+  downloading: "The newer version hasn't arrived yet. Check your connection, then try again.",
+  error: "Couldn't get the newer version. Try again later.",
+}
+
+/**
+ * The data is from a newer Life OS. Reload switches to that version through the service worker: a plain reload
+ * would open this cached older copy again. This screen shows outside the layouts, so the update banner is not here.
+ */
+function NewerDataScreen({ message }: { message: string }) {
+  const [progress, setProgress] = useState<keyof typeof NEWER_PROGRESS | null>(null)
+  const reload = () => {
+    setProgress('working')
+    void reloadToNewestVersion().then((result) => setProgress(result === 'reloading' ? 'working' : result))
+  }
+  return (
+    <WorkerScreen icon={<CircleAlert aria-hidden className="size-6 text-destructive" />} title="Life OS didn't open">
+      <p>{message}</p>
+      <div>
+        <Button onClick={reload} disabled={progress === 'working'}>
+          Reload
+        </Button>
+      </div>
+      <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+        {progress ? NEWER_PROGRESS[progress] : null}
+      </p>
+    </WorkerScreen>
+  )
+}
+
 function workerGate(worker: WorkerState): ReactNode {
   if (worker.kind === 'starting') return <FullPageLoading label="Opening Life OS" />
   if (worker.kind === 'busy') {
@@ -61,17 +93,8 @@ function workerGate(worker: WorkerState): ReactNode {
       </WorkerScreen>
     )
   }
-  if (worker.kind === 'failed' && worker.reload) {
-    // Data from a newer Life OS: retrying this copy cannot help and erasing would lose it.
-    return (
-      <WorkerScreen icon={<CircleAlert aria-hidden className="size-6 text-destructive" />} title="Life OS didn't open">
-        <p>{worker.message}</p>
-        <div>
-          <Button onClick={() => window.location.reload()}>Reload</Button>
-        </div>
-      </WorkerScreen>
-    )
-  }
+  // Data from a newer Life OS: retrying this copy cannot help and erasing would lose it.
+  if (worker.kind === 'failed' && worker.reload) return <NewerDataScreen message={worker.message} />
   if (worker.kind === 'failed') {
     return (
       <WorkerScreen icon={<CircleAlert aria-hidden className="size-6 text-destructive" />} title="Life OS didn't open">

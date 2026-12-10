@@ -7,6 +7,8 @@ import { empty, json, meExample, stubLocalClient, stubTransport, type StubHandle
 import { setLocalClient } from '@/local/client'
 import type { LocalResponse } from '@/local/errors'
 import { PERSIST_ASKED_KEY } from './storage'
+import { pwaTesting } from '@/pwa/pwa'
+import { fakeRegistration, fakeServiceWorker, stubServiceWorkerContainer } from '@/test/service-worker'
 import { REMINDER_DISMISSED_KEY } from './backup-reminder'
 
 const PRIVATE_COPY = 'Your backup is protected only by your PIN. Keep the file private: not in shared folders or public links.'
@@ -336,23 +338,60 @@ describe('a device whose data will not open', () => {
 })
 
 describe('data from a newer version of Life OS', () => {
-  it('offers Reload, never Erase', async () => {
-    const reload = vi.fn()
-    const location = window.location
+  const NEWER = 'This copy of Life OS is older than your data. Reload to update.'
+  const location = window.location
+  let reload: ReturnType<typeof vi.fn>
+  let restoreContainer: (() => void) | undefined
+
+  beforeEach(() => {
+    reload = vi.fn()
     Object.defineProperty(window, 'location', { configurable: true, value: { ...location, reload } })
-    try {
-      setLocalClient(stubLocalClient({ kind: 'failed', message: 'This copy of Life OS is older than your data. Reload to update.', reload: true }))
-      stubTransport({})
-      const user = userEvent.setup()
-      renderRoute('/today')
-      expect(await screen.findByText('This copy of Life OS is older than your data. Reload to update.')).toBeInTheDocument()
-      expect(screen.queryByRole('link', { name: 'Erase Life OS on this device' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Reload' }))
-      expect(reload).toHaveBeenCalledOnce()
-    } finally {
-      Object.defineProperty(window, 'location', { configurable: true, value: location })
-    }
+    setLocalClient(stubLocalClient({ kind: 'failed', message: NEWER, reload: true }))
+    stubTransport({})
+  })
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { configurable: true, value: location })
+    restoreContainer?.()
+    restoreContainer = undefined
+    pwaTesting.reset()
+  })
+
+  it('offers Reload, never Erase or Retry', async () => {
+    renderRoute('/today')
+    expect(await screen.findByText(NEWER)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Erase Life OS on this device' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('switches to the newer version already downloaded, instead of reloading the cached older one', async () => {
+    const worker = fakeServiceWorker('installed')
+    restoreContainer = stubServiceWorkerContainer()
+    pwaTesting.setRegistration(fakeRegistration(null, { waiting: worker }))
+    const user = userEvent.setup()
+    renderRoute('/today')
+    await user.click(await screen.findByRole('button', { name: 'Reload' }))
+    await waitFor(() => expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' }))
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('downloads the newer version first when it has not arrived, saying so meanwhile', async () => {
+    const worker = fakeServiceWorker('installing')
+    restoreContainer = stubServiceWorkerContainer()
+    pwaTesting.setRegistration(fakeRegistration(worker))
+    const user = userEvent.setup()
+    renderRoute('/today')
+    await user.click(await screen.findByRole('button', { name: 'Reload' }))
+    expect(await screen.findByText('Getting the newer version…')).toBeInTheDocument()
+    worker.moveTo('installed')
+    await waitFor(() => expect(worker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' }))
+  })
+
+  it('reloads the page when no service worker controls it', async () => {
+    const user = userEvent.setup()
+    renderRoute('/today')
+    await user.click(await screen.findByRole('button', { name: 'Reload' }))
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
   })
 })
 

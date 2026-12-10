@@ -116,6 +116,39 @@ function settled(worker: ServiceWorker, ms: number): Promise<'installed' | 'redu
   })
 }
 
+/** The registration, or the one controlling this page when registerPwa has not got it yet. */
+async function knownRegistration(): Promise<Registration | null> {
+  if (registration) return registration
+  const found = await navigator.serviceWorker?.getRegistration?.(import.meta.env.BASE_URL).catch(() => undefined)
+  if (found) registration = found
+  return registration
+}
+
+/**
+ * Asks for the newest version and waits up to `waitMs` for it to download. 'installed': it is ready and offered to
+ * applyUpdate. 'none': no service worker controls this page, so a plain reload loads the newest version.
+ */
+async function downloadUpdate(waitMs: number): Promise<'installed' | 'downloading' | 'error' | 'none'> {
+  const reg = await knownRegistration()
+  if (!reg) return navigator.serviceWorker?.controller ? 'downloading' : 'none'
+  if (reg.waiting) {
+    offer(reg.waiting)
+    return 'installed'
+  }
+  try {
+    await reg.update()
+  } catch {
+    return 'error'
+  }
+  const found = reg.waiting ?? reg.installing
+  if (!found) return 'downloading'
+  const result = found === reg.waiting ? 'installed' : await settled(found, waitMs)
+  if (result === 'redundant') return 'error'
+  if (result === 'timeout') return 'downloading'
+  offer(reg.waiting ?? found)
+  return 'installed'
+}
+
 /**
  * Settings → App "Check for updates". Fetches only `${BASE_URL}version.json`, never from a cache; nothing about the
  * member is sent. 'available' means a new version has downloaded and Reload switches to it; 'downloading' means one is
@@ -133,20 +166,21 @@ export async function checkForUpdate(waitMs = DOWNLOAD_WAIT_MS): Promise<UpdateC
   if (state.updateReady) return 'available'
   const differs = published.version !== APP_VERSION || (typeof published.build === 'string' && published.build !== APP_BUILD)
   if (!differs) return 'current'
-  if (!registration) return 'available'
+  const result = await downloadUpdate(waitMs)
+  return result === 'installed' || result === 'none' ? 'available' : result
+}
 
-  try {
-    await registration.update()
-  } catch {
-    return 'error'
+/**
+ * "Reload" when the data is from a newer Life OS. A plain reload would open the cached older version again
+ * (cache-first), so this activates the newer version: the one already downloaded, or one fetched now.
+ */
+export async function reloadToNewestVersion(waitMs = DOWNLOAD_WAIT_MS): Promise<'reloading' | 'downloading' | 'error'> {
+  if (!waiting) {
+    const result = await downloadUpdate(waitMs)
+    if (result === 'downloading' || result === 'error') return result
   }
-  const found = registration.waiting ?? registration.installing
-  if (!found) return 'downloading'
-  const result = found === registration.waiting ? 'installed' : await settled(found, waitMs)
-  if (result === 'redundant') return 'error'
-  if (result === 'timeout') return 'downloading'
-  offer(registration.waiting ?? found)
-  return 'available'
+  applyUpdate()
+  return 'reloading'
 }
 
 export function registerPwa() {
