@@ -22,14 +22,17 @@ import { ErrorState, LoadingState, errorMessage } from '@/components/shared/stat
 import { useMember } from '@/app/guards'
 import { PinInput } from '@/modules/lock/pin-input'
 import { pinSchema } from '@/modules/lock/schemas'
-import type { LockStatus } from '@/modules/lock/api'
+import { readLockStatus, type LockStatus } from '@/modules/lock/api'
 import { clearMemberData, LOCK_QUERY_KEY } from '@/services/query-client'
+import { ApiError } from '@/services/api-client'
+import { getLocalClient } from '@/local/client'
 import { useBackupStatus, useExportBackup, useImportBackup, useInspectBackup, type BackupStatus, type BackupSummary } from './api'
 import { storagePersisted } from './storage'
 
 export const BACKUP_PRIVATE_TEXT = 'Your backup is protected only by your PIN. Keep the file private: not in shared folders or public links.'
 export const NOT_PERSISTED_TEXT = 'Your browser may clear Life OS data when space runs low. Back up often.'
 export const RESTORED_TEXT = 'Backup restored. Unlock with the PIN you used when you made it.'
+export const UNCHANGED_TEXT = "Your data wasn't changed. Unlock with your own PIN."
 
 const REMINDER_DAYS = 14
 const DAY_MS = 86_400_000
@@ -281,6 +284,41 @@ function RestoreDialog({ file }: { file: Uint8Array }) {
     pinRef.current?.focus()
   }
 
+  /** The worker is locked now: nothing from before may stay on screen; the unlock screen shows `message`. */
+  const toUnlock = (message: string, kind: 'success' | 'error') => {
+    clearMemberData(queryClient)
+    queryClient.setQueryData<LockStatus>(LOCK_QUERY_KEY, (old) => ({
+      state: 'locked',
+      retry_after_seconds: 0,
+      auto_lock_minutes: old?.auto_lock_minutes ?? 5,
+    }))
+    toast[kind](message, { duration: Infinity, closeButton: true })
+    navigate('/unlock', { replace: true })
+  }
+
+  /**
+   * Only a wrong PIN belongs to the PIN field; file problems belong to the form. The worker locks just before it
+   * replaces the data, so a failure after that point leaves the device locked: then the data was put back and the
+   * member's own PIN opens it. `restore_incomplete` means it could not be put back yet; a fresh worker tries again.
+   */
+  const failed = async (error: unknown) => {
+    if (error instanceof ApiError && error.code === 'wrong_pin') {
+      refuse(error.message, true)
+      return
+    }
+    if (error instanceof ApiError && error.code === 'restore_incomplete') {
+      getLocalClient()?.retry()
+      toUnlock(error.message, 'error')
+      return
+    }
+    const status = await readLockStatus().catch(() => null)
+    if (status && status.state !== 'unlocked') {
+      toUnlock(`${errorMessage(error)} ${UNCHANGED_TEXT}`, 'error')
+      return
+    }
+    refuse(errorMessage(error), false)
+  }
+
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setPinError(undefined)
@@ -293,18 +331,9 @@ function RestoreDialog({ file }: { file: Uint8Array }) {
     restore.mutate(
       { file, pin: parsed.data },
       {
-        onSuccess: () => {
-          // The worker has replaced the data and locked; nothing from before may stay on screen.
-          clearMemberData(queryClient)
-          queryClient.setQueryData<LockStatus>(LOCK_QUERY_KEY, (old) => ({
-            state: 'locked',
-            retry_after_seconds: 0,
-            auto_lock_minutes: old?.auto_lock_minutes ?? 5,
-          }))
-          toast.success(RESTORED_TEXT, { duration: Infinity, closeButton: true })
-          navigate('/unlock', { replace: true })
-        },
-        onError: (e) => refuse(errorMessage(e), true),
+        // The worker has replaced the data and locked.
+        onSuccess: () => toUnlock(RESTORED_TEXT, 'success'),
+        onError: (e) => void failed(e),
         // Forget the PIN and the file the mutation was called with.
         onSettled: () => restore.reset(),
       },

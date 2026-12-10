@@ -23,6 +23,9 @@ export type LockStatus = z.infer<typeof lockStatusSchema>
 
 const lockStatusResponse = envelope(lockStatusSchema)
 
+/** One read of the on-device lock status, outside a query (for example after a failed restore). */
+export const readLockStatus = () => apiRequest('/local/lock', { schema: lockStatusResponse }).then((r) => r.data)
+
 export function useLockStatus(enabled = true) {
   return useQuery({
     queryKey: LOCK_QUERY_KEY,

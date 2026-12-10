@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { axeViolations, renderRoute } from '@/test/render'
 import { empty, json, meExample, stubLocalClient, stubTransport, type StubHandler } from '@/test/local'
 import { setLocalClient } from '@/local/client'
@@ -37,6 +38,8 @@ afterEach(() => {
   else delete (navigator as { storage?: unknown }).storage
   localStorage.removeItem(PERSIST_ASKED_KEY)
   sessionStorage.removeItem(REMINDER_DISMISSED_KEY)
+  // Sonner keeps toasts in a global store; persistent ones would show up in the next test.
+  toast.dismiss()
   vi.restoreAllMocks()
 })
 
@@ -125,6 +128,8 @@ describe('Backup and data', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Replace my data' }))
     expect(await within(dialog).findByText("That PIN doesn't open this backup. Use the PIN you had when you made it.")).toBeInTheDocument()
     expect(pin).toHaveValue('')
+    expect(pin).toHaveAttribute('aria-invalid', 'true')
+    expect(pin).toHaveFocus()
     expect(router.state.location.pathname).toBe('/settings/backup')
 
     await user.type(pin, '111111')
@@ -133,6 +138,76 @@ describe('Backup and data', () => {
     const imports = calls.filter((c) => c.key === 'POST /local/backup/import')
     expect(imports.at(-1)?.body).toEqual({ file: new Uint8Array([76, 73, 70, 69]), pin: '111111' })
     expect(await screen.findByText('Backup restored. Unlock with the PIN you used when you made it.')).toBeInTheDocument()
+  })
+
+  /** Opens the restore dialog for a chosen file and submits `pin`. */
+  async function submitRestore(user: ReturnType<typeof userEvent.setup>, pin = '111111') {
+    await user.upload(await screen.findByLabelText('Backup file'), new File([new Uint8Array([1])], 'b.lifeos'))
+    await user.click(await screen.findByRole('button', { name: 'Restore this backup' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.type(within(dialog).getByLabelText('PIN used for this backup'), pin)
+    await user.click(within(dialog).getByRole('button', { name: 'Replace my data' }))
+    return dialog
+  }
+  const inspectOk = () => json({ created_at: '2026-11-20T08:00:00.000Z', schema_version: 1, app_version: '0.0.0' })
+
+  it('shows a file problem for the whole form, not on the PIN, while the device stays unlocked', async () => {
+    stubTransport(
+      unlockedRoutes({
+        'POST /local/backup/inspect': inspectOk,
+        'POST /local/backup/import': () => fail(422, 'damaged', 'This backup file is damaged or incomplete.'),
+      }),
+    )
+    const user = userEvent.setup()
+    const { router } = renderRoute('/settings/backup')
+    const dialog = await submitRestore(user)
+    expect(await within(dialog).findByText('This backup file is damaged or incomplete.')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('PIN used for this backup')).not.toHaveAttribute('aria-invalid')
+    expect(router.state.location.pathname).toBe('/settings/backup')
+  })
+
+  it('after a failure that left the device locked, says the data was not changed and opens unlock', async () => {
+    let lockState = 'unlocked'
+    stubTransport(
+      unlockedRoutes({
+        'GET /local/lock': () =>
+          json(lockState === 'unlocked' ? { state: 'unlocked', auto_lock_minutes: 5 } : { state: 'locked', retry_after_seconds: 0, auto_lock_minutes: 5 }),
+        'POST /local/backup/inspect': inspectOk,
+        'POST /local/backup/import': () => {
+          lockState = 'locked'
+          return fail(422, 'damaged', 'This backup file is damaged or incomplete.')
+        },
+      }),
+    )
+    const user = userEvent.setup()
+    const { router } = renderRoute('/settings/backup')
+    await submitRestore(user)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/unlock'))
+    expect(await screen.findByText("This backup file is damaged or incomplete. Your data wasn't changed. Unlock with your own PIN.")).toBeInTheDocument()
+  })
+
+  it('when the restore did not finish, says so honestly, restarts the worker and opens unlock', async () => {
+    const client = stubLocalClient()
+    setLocalClient(client)
+    let lockState = 'unlocked'
+    stubTransport(
+      unlockedRoutes({
+        'GET /local/lock': () =>
+          json(lockState === 'unlocked' ? { state: 'unlocked', auto_lock_minutes: 5 } : { state: 'locked', retry_after_seconds: 0, auto_lock_minutes: 5 }),
+        'POST /local/backup/inspect': inspectOk,
+        'POST /local/backup/import': () => {
+          lockState = 'locked'
+          return fail(500, 'restore_incomplete', "The restore didn't finish. Close and reopen Life OS; it will try to put your data back.")
+        },
+      }),
+    )
+    const user = userEvent.setup()
+    const { router } = renderRoute('/settings/backup')
+    await submitRestore(user)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/unlock'))
+    expect(client.retries).toBe(1)
+    expect(await screen.findByText("The restore didn't finish. Close and reopen Life OS; it will try to put your data back.")).toBeInTheDocument()
+    expect(screen.queryByText(/wasn't changed/)).not.toBeInTheDocument()
   })
 
   it('cancelling the restore changes nothing', async () => {
@@ -230,6 +305,26 @@ describe('Erase', () => {
     expect(await screen.findByText('Something went wrong on this device. Try again.')).toBeInTheDocument()
     expect(client.retries).toBe(1)
     expect(router.state.location.pathname).toBe('/erase')
+  })
+})
+
+describe('a device whose data will not open', () => {
+  it('offers Erase next to Retry', async () => {
+    setLocalClient(stubLocalClient({ kind: 'failed', message: "Life OS can't open its data on this device." }))
+    stubTransport({})
+    renderRoute('/today')
+    expect(await screen.findByRole('heading', { name: "Life OS didn't open" })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Erase Life OS on this device' })).toHaveAttribute('href', '/erase')
+  })
+})
+
+describe('start-up after an unfinished restore', () => {
+  it('says the data from before the restore was put back', async () => {
+    setLocalClient(stubLocalClient({ kind: 'ready', setup: true, importRestored: true, migration: { status: 'current', from: 1, to: 1 } }))
+    stubTransport(unlockedRoutes({ 'GET /dashboard/today': () => json({ local_date: '2026-12-10', time_zone: 'Asia/Manila', habits: null, plan: null, mood: null, water: null, journal: null, money: null }) }))
+    renderRoute('/today')
+    expect(await screen.findByText("A restore didn't finish, so Life OS went back to your data from before it.")).toBeInTheDocument()
   })
 })
 

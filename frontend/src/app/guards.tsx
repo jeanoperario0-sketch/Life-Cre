@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
+import { Link, Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { CircleAlert, Copy } from 'lucide-react'
 import { toast } from 'sonner'
 import { safeNext } from '@/lib/safe-next'
@@ -20,6 +20,7 @@ import { AppLayout } from '@/app/layouts/app-layout'
  */
 
 export const RESTORED_NOTICE = "An update couldn't finish, so Life OS went back to your data from before the update."
+export const IMPORT_RESTORED_NOTICE = "A restore didn't finish, so Life OS went back to your data from before it."
 
 function FullPageLoading({ label }: { label: string }) {
   return (
@@ -64,8 +65,12 @@ function workerGate(worker: WorkerState): ReactNode {
     return (
       <WorkerScreen icon={<CircleAlert aria-hidden className="size-6 text-destructive" />} title="Life OS didn't open">
         <p>{worker.message}</p>
-        <div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button onClick={retry}>Retry</Button>
+          {/* Erase works without the data opening, so a broken device can always start again. */}
+          <Link to="/erase" className="text-sm font-bold underline underline-offset-2">
+            Erase Life OS on this device
+          </Link>
         </div>
       </WorkerScreen>
     )
@@ -75,15 +80,17 @@ function workerGate(worker: WorkerState): ReactNode {
 
 const noticed = new WeakSet<object>()
 
-/** Once per app start (per worker client): says when a failed update put the data back as it was. */
+/**
+ * Once per worker start (each start reports a new ready state): says when a failed update, or a restore that
+ * did not finish, put the data back as it was.
+ */
 function useRestoredNotice(worker: WorkerState) {
-  const restored = worker.kind === 'ready' && worker.migration.status === 'restored'
   useEffect(() => {
-    const client = getLocalClient()
-    if (!restored || !client || noticed.has(client)) return
-    noticed.add(client)
-    toast.info(RESTORED_NOTICE, { duration: Infinity, closeButton: true })
-  }, [restored])
+    if (worker.kind !== 'ready' || noticed.has(worker)) return
+    noticed.add(worker)
+    if (worker.importRestored) toast.info(IMPORT_RESTORED_NOTICE, { duration: Infinity, closeButton: true })
+    if (worker.migration.status === 'restored') toast.info(RESTORED_NOTICE, { duration: Infinity, closeButton: true })
+  }, [worker])
 }
 
 /** Worker ready + lock status; the shared start of both guards. */
