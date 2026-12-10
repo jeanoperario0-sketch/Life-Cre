@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -11,7 +11,11 @@ const publicFiles = () =>
     .filter((d) => d.isFile())
     .map((d) => path.relative(path.resolve(import.meta.dirname, 'public'), path.join(d.parentPath, d.name)).split(path.sep).join('/'))
 
+/** The app's version from package.json; written into backup headers (and read by later tasks). */
+const appVersion = (JSON.parse(readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8')) as { version: string }).version
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },
   plugins: [react(), tailwindcss(), lifeosServiceWorker(publicFiles)],
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, './src') },

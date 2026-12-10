@@ -260,13 +260,13 @@ function QuietHoursForm({ current, conflict, onConflict }: { current: QuietHours
   )
 }
 
-/** Settings index. Notifications and Security are built; the other sections are listed honestly as not built yet. */
+/** Settings index. Notifications, Security and Backup and data are built; the others are listed honestly as not built yet. */
 const SECTIONS = [
   { to: '/settings/notifications', label: 'Notifications', hint: 'Reminders, weekly summary, quiet hours', built: true },
   { to: '/settings/profile', label: 'Profile and preferences', hint: 'Name, time zone, currency, first day of week', built: false },
   { to: '/settings/areas', label: 'Areas', hint: 'Show or hide parts of Life OS', built: false },
   { to: '/settings/security', label: 'Security', hint: 'PIN and auto-lock', built: true },
-  { to: '/settings/privacy', label: 'Privacy', hint: 'Export your data, delete your account', built: false },
+  { to: '/settings/backup', label: 'Backup and data', hint: 'Back up, restore or erase your data', built: true },
 ]
 
 export function SettingsIndexPage() {
@@ -301,7 +301,7 @@ export function SettingsSectionUnavailable() {
         <ChevronLeft aria-hidden className="size-4" /> Settings
       </Link>
       <PageHeader title="Settings" />
-      <UnavailableNotice title="This section isn't built yet" description="Notifications and Security are the only settings sections in the app so far. The rest arrive in a later phase." />
+      <UnavailableNotice title="This section isn't built yet" description="Notifications, Security, and Backup and data are the only settings sections in the app so far. The rest arrive in a later phase." />
     </>
   )
 }

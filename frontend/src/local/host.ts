@@ -8,11 +8,16 @@ import { UNAVAILABLE, type FromWorker, type ToWorker } from './protocol'
 export interface HostDeps {
   open: () => Promise<Database>
   snapshots: () => Snapshots
+  /**
+   * Deletes the database file and every other Life OS file on this device. Called with the database closed. The
+   * worker is restarted afterwards, so it may leave this worker unable to reopen storage.
+   */
+  wipe: () => Promise<void>
   post: (message: FromWorker) => void
 }
 
 /** The worker's logic, apart from the `self` wiring so tests can run it in-process. Returns the message handler. */
-export function createHost({ open, snapshots, post }: HostDeps): (message: ToWorker) => void {
+export function createHost({ open, snapshots, wipe, post }: HostDeps): (message: ToWorker) => void {
   let router = new LocalRouter()
   let db: Database | null = null
   let lock: LockService | null = null
@@ -24,10 +29,11 @@ export function createHost({ open, snapshots, post }: HostDeps): (message: ToWor
     post({ type: 'state', state: { kind: 'starting' } })
     try {
       db = await open()
-      const migration = await migrate(db, snapshots())
+      const snaps = snapshots()
+      const migration = await migrate(db, snaps)
       router = new LocalRouter()
       lock = new LockService(db, () => new Date())
-      registerRoutes(router, { db, lock })
+      registerRoutes(router, { db, lock, snapshots: snaps, erase: () => erase(snaps) })
       const setup = db.get('SELECT 1 AS x FROM profile WHERE id = ?', ['me']) !== undefined
       post({ type: 'state', state: { kind: 'ready', migration, setup } })
     } catch (error) {
@@ -46,6 +52,25 @@ export function createHost({ open, snapshots, post }: HostDeps): (message: ToWor
     } finally {
       starting = false
     }
+  }
+
+  /**
+   * Erase: from here on every request answers 503, the key ring is dropped and the database closed, then the
+   * pre-migration copy and the database files are deleted. The copy goes first, so a failure part-way can never
+   * leave a copy that a later start would restore over an emptied database. The app starts a fresh worker after.
+   */
+  async function erase(snaps: Snapshots) {
+    const current = db
+    lock?.lock()
+    db = null
+    lock = null
+    try {
+      current?.close()
+    } catch {
+      // already closed
+    }
+    await snaps.clear()
+    await wipe()
   }
 
   void start()

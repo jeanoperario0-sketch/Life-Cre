@@ -1,0 +1,313 @@
+import { describe, expect, it } from 'vitest'
+import { openMemoryDatabase, type Database } from '../db/database'
+import { MIGRATIONS, memorySnapshots, migrate, schemaVersion, type Migration } from '../db/migrations'
+import { LockService } from '../lock/lock-service'
+import { LocalRouter } from '../router'
+import { registerRoutes } from '../routes'
+import { startLocalClient, type LocalClient } from '../client'
+import { fakeWorker } from '../fake-worker'
+import type { HttpMethod } from '@/services/api-client'
+import { encodeBackup, readHeader } from './backup-format'
+import { reminderDue } from './backup-service'
+
+const DAY = 86_400_000
+const BACKUP_TOO_NEW = 'This backup is from a newer version of Life OS. Update the app, then try again.'
+const NOT_BACKUP = "This file isn't a Life OS backup."
+const DAMAGED = 'This backup file is damaged or incomplete.'
+const WRONG_PIN = "That PIN doesn't open this backup. Use the PIN you had when you made it."
+
+async function device({ pin = '111111', name = 'Sam', migrations = MIGRATIONS }: { pin?: string; name?: string; migrations?: Migration[] } = {}) {
+  const db = await openMemoryDatabase()
+  await migrate(db, memorySnapshots(), migrations)
+  const clock = { now: new Date('2026-12-10T08:00:00.000Z') }
+  const lock = new LockService(db, () => clock.now, { iterations: 1_000 })
+  const router = new LocalRouter()
+  const erased = { count: 0 }
+  registerRoutes(router, {
+    db,
+    lock,
+    snapshots: memorySnapshots(),
+    erase: async () => {
+      erased.count++
+    },
+    migrations,
+  })
+  const call = (method: HttpMethod, path: string, body?: unknown) =>
+    router.dispatch({ method, path, body }, { db, now: clock.now, keys: lock.keys() })
+  expect((await call('POST', '/local/lock/setup', { pin, display_name: name, currency: 'PHP' })).status).toBe(204)
+  expect((await call('POST', '/local/lock/unlock', { pin })).status).toBe(200)
+  db.exec('CREATE TABLE test_rows (note TEXT NOT NULL) STRICT')
+  db.exec('INSERT INTO test_rows (note) VALUES (?), (?)', [`${name} one`, `${name} two`])
+  const rows = () => db.all<{ note: string }>('SELECT note FROM test_rows ORDER BY note').map((r) => r.note)
+  return { db, lock, clock, call, rows, erased, pin }
+}
+
+const data = <T = Record<string, unknown>>(res: { json: unknown }) => (res.json as { data: T }).data
+const error = (res: { json: unknown }) => (res.json as { error: { code: string; message: string; fields?: unknown } }).error
+
+async function exportFrom(d: Awaited<ReturnType<typeof device>>) {
+  const res = await d.call('POST', '/local/backup/export')
+  expect(res.status).toBe(200)
+  return data<{ file_name: string; bytes: Uint8Array }>(res)
+}
+
+/** Proves device `d` still holds its own data, unlocked, with its own PIN. */
+async function untouched(d: Awaited<ReturnType<typeof device>>, name: string) {
+  expect(d.rows()).toEqual([`${name} one`, `${name} two`])
+  expect(data(await d.call('GET', '/me'))).toMatchObject({ display_name: name })
+  expect(d.lock.status()).toEqual({ state: 'unlocked' })
+}
+
+async function expectImportRefused(d: Awaited<ReturnType<typeof device>>, file: Uint8Array, pin: string, code: string, message: string) {
+  const res = await d.call('POST', '/local/backup/import', { file, pin })
+  expect(res.status).toBe(422)
+  expect(error(res)).toEqual({ code, message })
+}
+
+describe('backup export', () => {
+  it('returns a dated .lifeos file and records the backup time', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    expect(file.file_name).toMatch(/^life-os-backup-\d{4}-\d{2}-\d{2}\.lifeos$/)
+    expect(file.bytes).toBeInstanceOf(Uint8Array)
+    const header = readHeader(file.bytes)
+    expect(header).toMatchObject({ format: 1, schema_version: 1, created_at: '2026-12-10T08:00:00.000Z', kdf: { iterations: 1_000 } })
+    expect(typeof header.app_version).toBe('string')
+    expect(data(await a.call('GET', '/local/backup/status'))).toEqual({ last_backup_at: '2026-12-10T08:00:00.000Z', reminder_due: false })
+  })
+})
+
+describe('backup import', () => {
+  it('restores the rows into another device; the backup PIN opens it and the old PIN does not', async () => {
+    const a = await device({ pin: '111111', name: 'Sam' })
+    a.db.exec("INSERT INTO app_settings (key, value) VALUES ('auto_lock_minutes', '15')")
+    const file = await exportFrom(a)
+    const b = await device({ pin: '222222', name: 'Kai' })
+    b.clock.now = new Date('2026-12-20T08:00:00.000Z')
+
+    const res = await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })
+    expect(res.status).toBe(204)
+    // The old key ring has left memory: the device is locked until the backup's PIN is entered.
+    expect(b.lock.status()).toEqual({ state: 'locked', retry_after_seconds: 0 })
+    expect((await b.call('GET', '/me')).status).toBe(423)
+    expect(await b.lock.unlock('222222')).toMatchObject({ state: 'locked' })
+    expect(await b.lock.unlock('111111')).toEqual({ state: 'unlocked' })
+
+    expect(b.rows()).toEqual(['Sam one', 'Sam two'])
+    expect(data(await b.call('GET', '/me'))).toMatchObject({ display_name: 'Sam' })
+    expect(b.db.get<{ value: string }>("SELECT value FROM app_settings WHERE key = 'auto_lock_minutes'")?.value).toBe('15')
+    // The restored data is the backup, so the backup counts as the last one.
+    expect(data(await b.call('GET', '/local/backup/status'))).toMatchObject({ last_backup_at: '2026-12-10T08:00:00.000Z' })
+  })
+
+  it('starts the wrong-PIN count afresh after a restore', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const b = await device({ pin: '222222', name: 'Kai' })
+    expect((await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })).status).toBe(204)
+    expect(b.db.get('SELECT failed_attempts, locked_until FROM lock')).toEqual({ failed_attempts: 0, locked_until: null })
+  })
+
+  it('refuses a wrong PIN and leaves the current data untouched', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const b = await device({ pin: '222222', name: 'Kai' })
+    await expectImportRefused(b, file.bytes, '222222', 'wrong_pin', WRONG_PIN)
+    await expectImportRefused(b, file.bytes, 'abc', 'wrong_pin', WRONG_PIN)
+    await untouched(b, 'Kai')
+  })
+
+  it('refuses a backup from a newer schema before asking for the key, data untouched', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const header = readHeader(file.bytes)
+    const tooNew = await encodeBackup({ ...header, schema_version: 999 }, a.lock.keys()!, [{ name: 'database.sqlite3', bytes: a.db.exportBytes() }])
+    const b = await device({ pin: '222222', name: 'Kai' })
+    // Even with a wrong PIN the version is what the member hears about.
+    await expectImportRefused(b, tooNew, '000000', 'backup_too_new', BACKUP_TOO_NEW)
+    await untouched(b, 'Kai')
+  })
+
+  it('refuses a database newer than the app even when the header says otherwise, data untouched', async () => {
+    const a = await device()
+    a.db.exec('PRAGMA user_version = 999')
+    const file = await exportFrom(a)
+    expect(readHeader(file.bytes).schema_version).toBe(999)
+    const lying = await encodeBackup({ ...readHeader(file.bytes), schema_version: 1 }, a.lock.keys()!, [
+      { name: 'database.sqlite3', bytes: a.db.exportBytes() },
+    ])
+    const b = await device({ pin: '222222', name: 'Kai' })
+    await expectImportRefused(b, lying, '111111', 'backup_too_new', BACKUP_TOO_NEW)
+    await untouched(b, 'Kai')
+  })
+
+  it('refuses a file that is not a backup, cut short, or changed, data untouched', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const b = await device({ pin: '222222', name: 'Kai' })
+
+    await expectImportRefused(b, crypto.getRandomValues(new Uint8Array(2_048)), '111111', 'not_backup', NOT_BACKUP)
+    const cutHeader = file.bytes.slice(0, 40)
+    await expectImportRefused(b, cutHeader, '111111', 'truncated', DAMAGED)
+    const cutBody = file.bytes.slice(0, file.bytes.byteLength - 100)
+    await expectImportRefused(b, cutBody, '111111', 'damaged', DAMAGED)
+    const flipped = file.bytes.slice()
+    flipped[flipped.byteLength - 500]! ^= 0x80
+    await expectImportRefused(b, flipped, '111111', 'damaged', DAMAGED)
+    await untouched(b, 'Kai')
+  })
+
+  it('refuses a backup without a database entry, data untouched', async () => {
+    const a = await device()
+    const header = readHeader((await exportFrom(a)).bytes)
+    const noDb = await encodeBackup(header, a.lock.keys()!, [{ name: 'files/a.jpg', bytes: new Uint8Array([1]) }])
+    const b = await device({ pin: '222222', name: 'Kai' })
+    await expectImportRefused(b, noDb, '111111', 'damaged', DAMAGED)
+    await untouched(b, 'Kai')
+  })
+
+  it('runs the newer migrations on a backup from schema 1', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const newer: Migration[] = [...MIGRATIONS, { version: MIGRATIONS.length + 1, name: 'extra', sql: 'CREATE TABLE extra_test (id INTEGER PRIMARY KEY) STRICT;' }]
+    const b = await device({ pin: '222222', name: 'Kai', migrations: newer })
+    expect(schemaVersion(b.db)).toBe(MIGRATIONS.length + 1)
+
+    expect((await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })).status).toBe(204)
+    expect(schemaVersion(b.db)).toBe(MIGRATIONS.length + 1)
+    expect(b.db.get("SELECT name FROM sqlite_master WHERE name = 'extra_test'")).toEqual({ name: 'extra_test' })
+    expect(b.rows()).toEqual(['Sam one', 'Sam two'])
+  })
+
+  it('puts the current data back when a migration of the backup fails', async () => {
+    const a = await device()
+    a.db.exec('CREATE TABLE clash_marker (x TEXT) STRICT')
+    const file = await exportFrom(a)
+    // Runs on a fresh device, but fails on the backup, which already has clash_marker.
+    const failing: Migration[] = [...MIGRATIONS, { version: MIGRATIONS.length + 1, name: 'clash', sql: 'CREATE TABLE clash_marker (x TEXT) STRICT;' }]
+    const b = await device({ pin: '222222', name: 'Kai', migrations: failing })
+    const res = await b.call('POST', '/local/backup/import', { file: file.bytes, pin: '111111' })
+    expect(res.status).toBe(422)
+    expect(error(res).code).toBe('damaged')
+    expect(b.rows()).toEqual(['Kai one', 'Kai two'])
+    expect(schemaVersion(b.db)).toBe(MIGRATIONS.length + 1)
+    // The import had to lock before replacing the data; the device's own PIN still opens it.
+    expect(await b.lock.unlock('222222')).toEqual({ state: 'unlocked' })
+    await untouched(b, 'Kai')
+  })
+
+  it('validates the request body', async () => {
+    const b = await device()
+    const res = await b.call('POST', '/local/backup/import', { pin: '111111' })
+    expect(res.status).toBe(422)
+    expect(error(res)).toMatchObject({ code: 'validation_failed', fields: { file: ['Choose a backup file.'] } })
+  })
+})
+
+describe('backup inspect', () => {
+  it('summarises the header without a PIN', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    const res = await a.call('POST', '/local/backup/inspect', { file: file.bytes })
+    expect(res.status).toBe(200)
+    expect(data(res)).toEqual({ created_at: '2026-12-10T08:00:00.000Z', schema_version: 1, app_version: readHeader(file.bytes).app_version })
+  })
+
+  it('refuses a file that is not a backup or is too new', async () => {
+    const a = await device()
+    const random = await a.call('POST', '/local/backup/inspect', { file: new Uint8Array([1, 2, 3]) })
+    expect(error(random)).toEqual({ code: 'not_backup', message: NOT_BACKUP })
+    const header = readHeader((await exportFrom(a)).bytes)
+    const tooNew = await encodeBackup({ ...header, schema_version: 999 }, a.lock.keys()!, [{ name: 'database.sqlite3', bytes: new Uint8Array(1) }])
+    expect(error(await a.call('POST', '/local/backup/inspect', { file: tooNew }))).toEqual({ code: 'backup_too_new', message: BACKUP_TOO_NEW })
+  })
+})
+
+describe('backup reminder', () => {
+  it('is due 15 days after the last backup, not 13', async () => {
+    const a = await device()
+    await exportFrom(a)
+    const at = a.clock.now.getTime()
+    a.clock.now = new Date(at + 13 * DAY)
+    expect(data(await a.call('GET', '/local/backup/status'))).toMatchObject({ reminder_due: false })
+    a.clock.now = new Date(at + 15 * DAY)
+    expect(data(await a.call('GET', '/local/backup/status'))).toMatchObject({ reminder_due: true })
+  })
+
+  it('without any backup, is due only when member data exists (the profile alone is not)', async () => {
+    const a = await device()
+    expect(data(await a.call('GET', '/local/backup/status'))).toEqual({ last_backup_at: null, reminder_due: false })
+    expect(reminderDue(a.db, a.clock.now, ['test_rows'])).toBe(true)
+    a.db.exec('DELETE FROM test_rows')
+    expect(reminderDue(a.db, a.clock.now, ['test_rows'])).toBe(false)
+  })
+})
+
+describe('locked', () => {
+  it('refuses export, inspect, import and status while locked; erase still answers', async () => {
+    const a = await device()
+    const file = await exportFrom(a)
+    a.lock.lock()
+    for (const [method, path, body] of [
+      ['POST', '/local/backup/export', undefined],
+      ['POST', '/local/backup/inspect', { file: file.bytes }],
+      ['POST', '/local/backup/import', { file: file.bytes, pin: '111111' }],
+      ['GET', '/local/backup/status', undefined],
+    ] as const) {
+      const res = await a.call(method, path, body)
+      expect(res.status, path).toBe(423)
+    }
+    expect((await a.call('POST', '/local/erase', { confirm: 'ERASE' })).status).toBe(204)
+    expect(a.erased.count).toBe(1)
+  })
+})
+
+describe('erase', () => {
+  it('needs the typed confirmation ERASE', async () => {
+    const a = await device()
+    for (const body of [undefined, {}, { confirm: 'erase' }, { confirm: 'ERASE ' }]) {
+      const res = await a.call('POST', '/local/erase', body)
+      expect(res.status).toBe(422)
+      expect(error(res)).toMatchObject({ code: 'validation_failed', fields: { confirm: ['Type ERASE to confirm.'] } })
+    }
+    expect(a.erased.count).toBe(0)
+    await untouched(a, 'Sam')
+  })
+
+  it('wipes the device through the worker: the next start has no PIN', async () => {
+    // Storage that survives worker restarts until it is wiped, like OPFS.
+    let stored: Database | null = await openMemoryDatabase()
+    await migrate(stored, memorySnapshots())
+    stored.exec(
+      "INSERT INTO lock (id, salt, iterations, wrapped_key, wrap_iv) VALUES ('lock', x'00', 1000, x'00', x'00')",
+    )
+    const wipes: string[] = []
+    const deps = {
+      open: async () => (stored ??= await openMemoryDatabase()),
+      snapshots: memorySnapshots,
+      wipe: async () => {
+        wipes.push('wiped')
+        stored = null
+      },
+    }
+    const client: LocalClient = startLocalClient(() => fakeWorker(deps))
+    const until = async (kind: string) => {
+      for (let i = 0; i < 200 && client.state().kind !== kind; i++) await new Promise((r) => setTimeout(r, 5))
+      expect(client.state().kind).toBe(kind)
+    }
+    await until('ready')
+    expect(data(await client.request({ method: 'GET', path: '/local/lock' }))).toMatchObject({ state: 'locked' })
+
+    expect((await client.request({ method: 'POST', path: '/local/erase', body: { confirm: 'nope' } })).status).toBe(422)
+    expect(wipes).toEqual([])
+
+    expect((await client.request({ method: 'POST', path: '/local/erase', body: { confirm: 'ERASE' } })).status).toBe(204)
+    expect(wipes).toEqual(['wiped'])
+    // The old worker holds no database any more.
+    expect((await client.request({ method: 'GET', path: '/local/lock' })).status).toBe(503)
+
+    client.retry()
+    await until('ready')
+    expect(data(await client.request({ method: 'GET', path: '/local/lock' }))).toMatchObject({ state: 'no_pin' })
+  })
+})

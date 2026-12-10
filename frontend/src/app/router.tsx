@@ -1,7 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router'
 import { PublicLayout } from '@/app/layouts/public-layout'
 import { RequireLockState, RequireUnlocked } from '@/app/guards'
-import { ErasePlaceholderPage, LegalPage, NotFoundPage, SupportPage, WelcomePage } from '@/app/static-pages'
+import { LegalPage, NotFoundPage, SupportPage, WelcomePage } from '@/app/static-pages'
 import { TodayPage } from '@/modules/dashboard/today-page'
 import { useMe } from '@/modules/auth/api'
 import { useLockStatus } from '@/modules/lock/api'
@@ -32,8 +32,8 @@ export const routes: RouteObject[] = [
       { path: 'welcome', element: <WelcomePage /> },
       { element: <RequireLockState state="no_pin" />, children: [{ path: 'setup', lazy: () => lockPages().then((m) => ({ Component: m.SetupPage })) }] },
       { element: <RequireLockState state="locked" />, children: [{ path: 'unlock', lazy: () => lockPages().then((m) => ({ Component: m.UnlockPage })) }] },
-      // Placeholder until erase arrives with backup.
-      { path: 'erase', element: <ErasePlaceholderPage /> },
+      // Erase: no lock guard, so a forgotten PIN can still reach it; the worker allows it locked.
+      { path: 'erase', lazy: () => import('@/modules/settings/erase-page').then((m) => ({ Component: m.ErasePage })) },
       { path: 'legal/terms', element: <LegalPage title="Terms" /> },
       { path: 'legal/privacy', element: <LegalPage title="Privacy notice" /> },
     ],
@@ -72,12 +72,16 @@ export const routes: RouteObject[] = [
         path: 'notifications',
         lazy: () => import('@/modules/notifications/notifications-page').then((m) => ({ Component: m.NotificationsPage })),
       },
-      // Phase 11: Insights (FR-RPT-001), Settings → Notifications (FR-NOT-003) and Security (PIN, auto-lock). Other settings sections are not built yet.
+      // Phase 11: Insights (FR-RPT-001), Settings → Notifications (FR-NOT-003), Security (PIN, auto-lock), Backup and data. Other settings sections are not built yet.
       { path: 'insights', lazy: () => import('@/modules/reports/insights-page').then((m) => ({ Component: m.InsightsPage })) },
       { path: 'settings', lazy: () => import('@/modules/notifications/settings-page').then((m) => ({ Component: m.SettingsIndexPage })) },
       {
         path: 'settings/security',
         lazy: () => import('@/modules/lock/security-page').then((m) => ({ Component: m.SecuritySettingsPage })),
+      },
+      {
+        path: 'settings/backup',
+        lazy: () => import('@/modules/settings/backup-page').then((m) => ({ Component: m.BackupSettingsPage })),
       },
       {
         path: 'settings/notifications',

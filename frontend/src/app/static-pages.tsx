@@ -77,21 +77,6 @@ export function WelcomePage() {
 }
 
 /** Placeholder until erase arrives with backup (it replaces this page). */
-export function ErasePlaceholderPage() {
-  return (
-    <div className="space-y-5">
-      <h1 id="page-title" tabIndex={-1} className="font-heading text-3xl font-extrabold tracking-tight outline-none">
-        Erase Life OS
-      </h1>
-      <p>If you forget your PIN, your journal can&apos;t be recovered by anyone. Erasing removes everything on this device so you can start again.</p>
-      <UnavailableNotice title="Erase isn't built yet" description="Erase arrives with backup in the next update. Until then, your data stays on this device." />
-      <Link to="/unlock" className="inline-block font-bold underline underline-offset-2">
-        Back to unlock
-      </Link>
-    </div>
-  )
-}
-
 export function NotFoundPage() {
   return (
     <div className="mx-auto max-w-md space-y-4 p-8">

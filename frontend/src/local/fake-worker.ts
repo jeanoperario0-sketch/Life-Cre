@@ -5,7 +5,8 @@ import type { FromWorker, ToWorker } from './protocol'
 /** Test helper: runs the real host in-process. Messages are structured-cloned both ways, like a real Worker. */
 export type FakeWorker = WorkerLike & { sent: ToWorker[]; terminated: boolean; fail(): void }
 
-export function fakeWorker(deps: Omit<HostDeps, 'post'>): FakeWorker {
+/** `wipe` defaults to doing nothing; tests of erase pass their own. */
+export function fakeWorker(deps: Omit<HostDeps, 'post' | 'wipe'> & Partial<Pick<HostDeps, 'wipe'>>): FakeWorker {
   const listeners: ((e: MessageEvent<FromWorker>) => void)[] = []
   const errorListeners: ((e: Event) => void)[] = []
   const sent: ToWorker[] = []
@@ -35,6 +36,6 @@ export function fakeWorker(deps: Omit<HostDeps, 'post'>): FakeWorker {
       else errorListeners.push(listener as (e: Event) => void)
     },
   }
-  handle = createHost({ ...deps, post: deliver })
+  handle = createHost({ wipe: async () => {}, ...deps, post: deliver })
   return worker
 }

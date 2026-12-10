@@ -12,9 +12,14 @@ export interface FoundationDeps {
 
 /**
  * Routes that answer while Life OS is locked, as `METHOD /pattern`. Everything else is 423 `locked` until the PIN
- * unlocks the key ring. Later routes that must work locked (erase, backup import) add themselves here.
+ * unlocks the key ring. Erase is here so a forgotten PIN never traps the member; it needs the typed confirmation.
  */
-export const UNLOCKED_ROUTES = new Set<string>(['GET /local/lock', 'POST /local/lock/setup', 'POST /local/lock/unlock'])
+export const UNLOCKED_ROUTES = new Set<string>([
+  'GET /local/lock',
+  'POST /local/lock/setup',
+  'POST /local/lock/unlock',
+  'POST /local/erase',
+])
 
 export const AUTO_LOCK_CHOICES = [1, 5, 15, 30] as const
 const DEFAULT_AUTO_LOCK = 5

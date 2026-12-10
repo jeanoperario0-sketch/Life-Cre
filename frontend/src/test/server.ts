@@ -10,6 +10,10 @@ export const defaultHandlers = [
   }),
   // The on-device lock (worker route, not in the HTTP contract): unlocked unless a test says otherwise.
   http.get('*/api/v1/local/lock', () => HttpResponse.json({ data: { state: 'unlocked', auto_lock_minutes: 5 } })),
+  // Backup status (worker route): a recent backup, so no reminder shows unless a test says otherwise.
+  http.get('*/api/v1/local/backup/status', () =>
+    HttpResponse.json({ data: { last_backup_at: '2026-12-01T08:00:00.000Z', reminder_due: false } }),
+  ),
   http.get('*/api/v1/me', () => HttpResponse.json(contractExample('/api/v1/me', 'get', '200'))),
   http.get('*/api/v1/dashboard/today', () => HttpResponse.json(contractExample('/api/v1/dashboard/today', 'get', '200'))),
   http.get('*/api/v1/notifications/unread-count', () =>

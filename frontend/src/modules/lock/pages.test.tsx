@@ -181,10 +181,11 @@ describe('unlock', () => {
     expect(screen.getByRole('link', { name: 'Erase and start again' })).toHaveAttribute('href', '/erase')
   })
 
-  it('has a placeholder Erase page until erase arrives with backup', async () => {
+  it('opens the Erase page while locked', async () => {
     stubTransport(locked())
     renderRoute('/erase')
     expect(await screen.findByRole('heading', { level: 1, name: 'Erase Life OS' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Type ERASE to confirm')).toBeInTheDocument()
   })
 })
 

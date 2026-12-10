@@ -140,6 +140,28 @@ export function isPoolBusyError(error: unknown): boolean {
  */
 export const OPFS_POOL_OPTIONS = { name: 'lifeos', preserveOnInitFailure: true, forceReinitIfPreviouslyFailed: true } as const
 
+/** The pool's OPFS directory: sqlite-wasm's default, '.' + the pool name. */
+export const OPFS_POOL_DIRECTORY = `.${OPFS_POOL_OPTIONS.name}`
+
+const isNotFound = (error: unknown) => error instanceof DOMException && error.name === 'NotFoundError'
+
+/**
+ * Worker only. Deletes the pool directory with every database file in it. Every handle on the pool must be closed
+ * first. Afterwards this worker can no longer open the pool: start a fresh worker. Throws if the directory is still
+ * there, since `removeVfs` itself only logs a failed removal.
+ */
+export async function wipeOpfsDatabase(): Promise<void> {
+  const sqlite3 = await loadSqlite()
+  const poolUtil = await sqlite3.installOpfsSAHPoolVfs(OPFS_POOL_OPTIONS)
+  await poolUtil.removeVfs()
+  const root = await navigator.storage.getDirectory()
+  try {
+    await root.removeEntry(OPFS_POOL_DIRECTORY, { recursive: true })
+  } catch (error) {
+    if (!isNotFound(error)) throw error
+  }
+}
+
 /** Worker only. Uses the opfs-sahpool VFS, which needs no SharedArrayBuffer. */
 export async function openOpfsDatabase(): Promise<Database> {
   const sqlite3 = await loadSqlite()

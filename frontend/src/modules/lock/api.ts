@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 import { ApiError, apiRequest, envelope } from '@/services/api-client'
 import { clearMemberData, LOCK_QUERY_KEY } from '@/services/query-client'
+import { requestPersistentStorageOnce } from '@/modules/settings/storage'
 
 export { LOCK_QUERY_KEY }
 
@@ -60,7 +61,11 @@ export function useUnlock() {
     gcTime: 0,
     mutationFn: (pin: string) =>
       apiRequest('/local/lock/unlock', { method: 'POST', body: { pin }, schema: lockStatusResponse }).then((r) => r.data),
-    onSuccess: (status) => queryClient.setQueryData(LOCK_QUERY_KEY, status),
+    onSuccess: (status) => {
+      queryClient.setQueryData(LOCK_QUERY_KEY, status)
+      // First unlock on this device: ask the browser to keep Life OS data (asked once, never again).
+      if (status.state === 'unlocked') void requestPersistentStorageOnce()
+    },
   })
 }
 

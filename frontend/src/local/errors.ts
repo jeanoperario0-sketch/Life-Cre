@@ -49,11 +49,16 @@ export function validate<T>(schema: z.ZodType<T>, body: unknown): T {
   throw new LocalError(422, 'validation_failed', 'Some fields need attention.', fields)
 }
 
-export function toErrorResponse(error: unknown): LocalResponse {
-  if (error instanceof LocalError) return error.toResponse()
+/** SQLite or the browser reports the device out of space. */
+export function isStorageFullError(error: unknown): boolean {
   const name = error instanceof Error ? error.name : ''
   const message = error instanceof Error ? error.message : ''
-  if (message.includes('SQLITE_FULL') || name === 'QuotaExceededError') {
+  return message.includes('SQLITE_FULL') || name === 'QuotaExceededError'
+}
+
+export function toErrorResponse(error: unknown): LocalResponse {
+  if (error instanceof LocalError) return error.toResponse()
+  if (isStorageFullError(error)) {
     return new LocalError(507, 'storage_full', 'Your device is out of space. Free some space, then try again.').toResponse()
   }
   return new LocalError(500, 'local_error', 'Something went wrong on this device. Try again.').toResponse()

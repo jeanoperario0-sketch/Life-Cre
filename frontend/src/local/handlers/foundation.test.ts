@@ -15,7 +15,7 @@ async function harness() {
   const clock = { now: new Date('2026-12-10T15:30:00.000Z') }
   const lock = new LockService(db, () => clock.now, { iterations: 1_000 })
   const router = new LocalRouter()
-  registerRoutes(router, { db, lock })
+  registerRoutes(router, { db, lock, snapshots: memorySnapshots(), erase: async () => {} })
   const call = (method: HttpMethod, path: string, body?: unknown) =>
     router.dispatch({ method, path, body }, { db, now: clock.now, keys: lock.keys() })
   const data = <T = Record<string, unknown>>(res: { json: unknown }) => (res.json as { data: T }).data
@@ -131,7 +131,7 @@ describe('lock gate', () => {
   })
 
   it('lets only the lock screens through while locked, and the list can grow', () => {
-    expect([...UNLOCKED_ROUTES].sort()).toEqual(['GET /local/lock', 'POST /local/lock/setup', 'POST /local/lock/unlock'])
+    expect([...UNLOCKED_ROUTES].sort()).toEqual(['GET /local/lock', 'POST /local/erase', 'POST /local/lock/setup', 'POST /local/lock/unlock'])
   })
 
   it('still answers 501 for an unknown route', async () => {
