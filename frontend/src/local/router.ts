@@ -39,6 +39,14 @@ interface Route {
 
 const split = (path: string) => path.split('/').filter((s) => s !== '')
 
+/**
+ * The path as the router matches it: no query, no empty segments (so `//local//erase/?x=1` is `/local/erase`). Code
+ * outside the router that recognises a request by its path uses this, so it can never disagree with dispatch.
+ */
+export function routePath(path: string): string {
+  return `/${split(splitOnce(path, '?')[0]).join('/')}`
+}
+
 export class LocalRouter {
   private routes: Route[] = []
   private guards: Guard[] = []

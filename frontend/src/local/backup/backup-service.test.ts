@@ -435,6 +435,107 @@ describe('while a restore is running', () => {
   })
 })
 
+describe('a restore runs alone', () => {
+  /** A device in a fake worker whose import holds while saving the pre-import copy, until `release()`. */
+  async function heldImport({ iterations = 1_000 } = {}) {
+    const a = await device({ pin: '111111', name: 'Sam' })
+    const file = await exportFrom(a)
+    const stored = await openMemoryDatabase()
+    const inner = memorySnapshots()
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    const saves: Uint8Array[] = []
+    const importCopy = {
+      ...inner,
+      save: async (bytes: Uint8Array) => {
+        saves.push(bytes.slice())
+        await held
+        await inner.save(bytes)
+      },
+    }
+    const client = startLocalClient(() =>
+      fakeWorker({ open: async () => stored, snapshots: memorySnapshots, importCopy: () => importCopy, lockOptions: { iterations } }),
+    )
+    for (let i = 0; i < 200 && client.state().kind !== 'ready'; i++) await new Promise((r) => setTimeout(r, 5))
+    const send = (method: HttpMethod, path: string, body?: unknown) => client.request({ method, path, body })
+    expect((await send('POST', '/local/lock/setup', { pin: '222222', display_name: 'Kai', currency: 'PHP' })).status).toBe(204)
+    expect((await send('POST', '/local/lock/unlock', { pin: '222222' })).status).toBe(200)
+    stored.exec('CREATE TABLE test_rows (note TEXT NOT NULL) STRICT')
+    stored.exec("INSERT INTO test_rows (note) VALUES ('Kai one')")
+    const waitForSave = async () => {
+      for (let i = 0; i < 400 && saves.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+      expect(saves.length).toBe(1)
+    }
+    return { file, stored, send, release, saves, inner, waitForSave }
+  }
+
+  const running = { code: 'restore_running', message: 'A restore is running. Wait for it to finish.' }
+
+  it('refuses every request but GET /local/lock while it runs, however the path is written', async () => {
+    const d = await heldImport()
+    const importing = d.send('POST', '/local/backup/import', { file: d.file.bytes, pin: '111111' })
+    await d.waitForSave()
+
+    for (const [method, path] of [
+      ['GET', '/me'],
+      ['GET', '/local/backup/status'],
+      ['PATCH', '/me'],
+      ['POST', '/local/lock/lock'],
+      ['POST', '/local/backup/export'],
+      ['POST', '//local//erase/'],
+      ['POST', '/local/lock/unlock?x=1'],
+    ] as const) {
+      const res = await d.send(method, path, { confirm: 'ERASE', pin: '222222', display_name: 'X' })
+      expect(res.status, `${method} ${path}`).toBe(409)
+      expect(error(res)).toEqual(running)
+    }
+    const status = await d.send('GET', '/local/lock')
+    expect(status.status).toBe(200)
+
+    d.release()
+    expect((await importing).status).toBe(204)
+    expect((await d.send('GET', '/local/lock')).status).toBe(200)
+  })
+
+  it('refuses a second import while the first runs; the first one\'s pre-import copy stays the member\'s data', async () => {
+    const d = await heldImport()
+    const own = d.stored.exportBytes()
+    const first = d.send('POST', '/local/backup/import', { file: d.file.bytes, pin: '111111' })
+    await d.waitForSave()
+
+    const second = await d.send('POST', '/local/backup/import', { file: d.file.bytes, pin: '111111' })
+    expect(second.status).toBe(409)
+    expect(error(second)).toEqual(running)
+    // Only the first import saved a copy, and it holds the member's own data.
+    expect(d.saves).toHaveLength(1)
+    expect(d.saves[0]).toEqual(own)
+
+    d.release()
+    expect((await first).status).toBe(204)
+  })
+
+  it('starts only after the writes already running have finished', async () => {
+    // A PIN change derives two keys at this count, so it is still running when the import arrives.
+    const d = await heldImport({ iterations: 200_000 })
+    const order: string[] = []
+    const changing = d.send('POST', '/local/lock/change', { current_pin: '222222', new_pin: '333333' }).then((res) => {
+      order.push(`change ${res.status}`)
+      return res
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    const importing = d.send('POST', '/local/backup/import', { file: d.file.bytes, pin: '111111' })
+    await d.waitForSave()
+    order.push('import saving')
+    expect(order).toEqual(['change 204', 'import saving'])
+    expect((await changing).status).toBe(204)
+
+    d.release()
+    expect((await importing).status).toBe(204)
+    // The restored data opens with the backup's PIN: the PIN change did not write over the restored lock.
+    expect(data(await d.send('POST', '/local/lock/unlock', { pin: '111111' }))).toMatchObject({ state: 'unlocked' })
+  })
+})
+
 describe('start-up after an import that did not finish', () => {
   it('puts the pre-import copy back before migrating, drops the backup\'s snapshot, and says so', async () => {
     const own = await device({ name: 'Kai' })

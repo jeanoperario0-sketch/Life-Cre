@@ -138,6 +138,9 @@ export class LockService {
    * failed attempt under the same delay rule as unlock, so the PIN cannot be guessed through this path either.
    */
   changePin(current: string, next: string): Promise<boolean> {
+    // Read at call time, as unlock does: a lock() after this call (auto-lock, Lock now, or a backup import, which
+    // locks before it replaces the data) refuses the change.
+    const generation = this.#generation
     return this.#serial(async () => {
       if (!isValidPin(next)) throw new LocalError(422, 'validation_failed', 'Some fields need attention.', { new_pin: [PIN_MESSAGE] })
       const ring = this.#ring
@@ -146,6 +149,9 @@ export class LockService {
       if (this.#retryAfter(row) > 0) return false
 
       const wrapped = await rewrap(ring, current, next, toWrapped(row), this.#iterations)
+      // Locked while the keys were derived: the lock row may no longer be the one `ring` belongs to (a restore puts
+      // the backup's in its place), so write nothing.
+      if (generation !== this.#generation) throw new LocalError(423, 'locked', 'Unlock Life OS first.')
       if (!wrapped) {
         this.#recordFailure()
         return false

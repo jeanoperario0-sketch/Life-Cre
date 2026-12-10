@@ -2,7 +2,7 @@ import { DatabaseBusyError, type Database } from './db/database'
 import { eraseRefusal } from './backup/backup-service'
 import { LockService, type LockServiceOptions } from './lock/lock-service'
 import { loadValidCopy, migrate, type Migration, type Snapshots } from './db/migrations'
-import { LocalRouter } from './router'
+import { LocalRouter, routePath } from './router'
 import { registerRoutes } from './routes'
 import { LocalError, noContent, toErrorResponse, type LocalResponse } from './errors'
 import { UNAVAILABLE, type FromWorker, type LocalRequestMessage, type ToWorker } from './protocol'
@@ -40,8 +40,10 @@ export function createHost({ open, snapshots, importCopy, wipe, post, lockOption
   let starting = false
   /** The database failed to open (not busy): erase is still allowed, so the member is never stuck. */
   let failed = false
-  /** Backup imports still running. While any runs, erase and unlock wait their turn (409). */
+  /** Backup imports accepted and not finished. While one runs, every other request but GET /local/lock is refused (409). */
   let importsRunning = 0
+  /** Requests dispatched and not answered yet. An import starts only once these have finished. */
+  const inFlight = new Set<Promise<unknown>>()
 
   async function start() {
     if (starting) return
@@ -125,8 +127,7 @@ export function createHost({ open, snapshots, importCopy, wipe, post, lockOption
     }
   }
 
-  const is = (req: LocalRequestMessage['req'], method: string, path: string) =>
-    req.method === method && req.path.split('?')[0]?.replace(/\/+$/, '') === path
+  const is = (req: LocalRequestMessage['req'], method: string, path: string) => req.method === method && routePath(req.path) === path
   const isErase = (req: LocalRequestMessage['req']) => is(req, 'POST', '/local/erase')
   const restoreRunning = new LocalError(409, 'restore_running', 'A restore is running. Wait for it to finish.')
 
@@ -146,19 +147,27 @@ export function createHost({ open, snapshots, importCopy, wipe, post, lockOption
       post({ type: 'response', id, response: UNAVAILABLE })
       return
     }
-    // An import replaces the database and the lock over several awaits: erasing or unlocking in between could wipe
-    // a half-restored device or install a key over data it does not belong to.
-    if (importsRunning > 0 && (isErase(req) || is(req, 'POST', '/local/lock/unlock'))) {
+    // An import replaces the database and the lock over several awaits. It runs alone: anything else in between could
+    // read half-restored data, write into it (lost, or written under the old key), erase or unlock a half-restored
+    // device, or start a second import that would save the backup's data as the copy of the member's. Only the lock
+    // status, which the lock screen polls, still answers.
+    if (importsRunning > 0 && !is(req, 'GET', '/local/lock')) {
       post({ type: 'response', id, response: restoreRunning.toResponse() })
       return
     }
     const importing = is(req, 'POST', '/local/backup/import')
+    // The import also waits for every request already running to finish, so none of them can change the data after
+    // its copy is taken, or the lock row after it is replaced.
     if (importing) importsRunning++
-    void router
-      .dispatch(req, { db, now: new Date(), keys: lock?.keys() ?? null })
+    // An erase that was already running may have closed the database by the time the import's turn comes.
+    const dispatch = () =>
+      db ? router.dispatch(req, { db, now: new Date(), keys: lock?.keys() ?? null }) : Promise.resolve(UNAVAILABLE)
+    const answered = (importing ? Promise.allSettled([...inFlight]).then(dispatch) : dispatch())
       .finally(() => {
         if (importing) importsRunning--
       })
       .then((response) => post({ type: 'response', id, response }))
+    inFlight.add(answered)
+    void answered.finally(() => inFlight.delete(answered))
   }
 }

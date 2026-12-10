@@ -338,4 +338,25 @@ describe('LockService', () => {
     expect((error as LocalError).status).toBe(422)
     expect(Object.keys((error as LocalError).fields!)).toEqual(['new_pin'])
   })
+  it('changePin is refused when the app locks (or a restore starts) while the new key is derived; the lock row is unchanged', async () => {
+    // Slow enough that the lock below lands while the keys are derived.
+    const db = await freshDb()
+    const service = new LockService(db, clock().now, { iterations: 200_000 })
+    await service.setup(PIN, PROFILE)
+    expect(await service.unlock(PIN)).toEqual({ state: 'unlocked' })
+    const row = () => db.get<Record<string, unknown>>('SELECT salt, iterations, wrapped_key, wrap_iv FROM lock')
+    const before = row()
+
+    const changing = service.changePin(PIN, '987654')
+    await new Promise((resolve) => setTimeout(resolve, 0)) // the change has started deriving
+    // Auto-lock, Lock now, or a backup import (which locks first) while PBKDF2 runs.
+    service.lock()
+    const error = await changing.catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(LocalError)
+    expect((error as LocalError).status).toBe(423)
+    expect(row()).toEqual(before)
+    // The old PIN still opens the data; the new one does not.
+    expect(await service.unlock('987654')).toMatchObject({ state: 'locked' })
+    expect(await service.unlock(PIN)).toEqual({ state: 'unlocked' })
+  })
 })

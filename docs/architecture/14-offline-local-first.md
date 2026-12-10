@@ -129,6 +129,12 @@ to `pre-import.sqlite3`, replaces the database and runs any newer migrations. If
 is put back, also on the next start if the tab died. The restored database carries its own lock, so afterwards Life
 OS opens with the PIN the backup was made with.
 
+A restore runs alone (`frontend/src/local/host.ts`). It starts only once every request already running has finished,
+and while it runs every other request, a second import included, answers `409 restore_running` ("A restore is
+running. Wait for it to finish."); only `GET /local/lock` still answers. Paths are matched the way the router matches
+them. A PIN change that was deriving its keys when the app locked (auto-lock, Lock now, or the restore's own lock)
+writes nothing and answers `423 locked`.
+
 There is no separate backup password (owner, ADR-0027). The export screen says the file is protected only by the PIN
 and must be kept private. The backup reminder shows when the last backup is older than 14 days, or when there is no
 backup and member data exists.
