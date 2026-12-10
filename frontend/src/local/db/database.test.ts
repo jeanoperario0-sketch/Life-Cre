@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPoolBusyError, OPFS_POOL_OPTIONS, openMemoryDatabase, removeAllEntries } from './database'
+import { isPoolBusyError, OPFS_APP_DIRECTORY, OPFS_POOL_OPTIONS, openMemoryDatabase, removeAllEntries, removeAppDirectory } from './database'
 
 describe('memory database', () => {
   it('stores and reads rows', async () => {
@@ -122,15 +122,59 @@ function fakeDirectory(names: string[], { stuck = [] as string[] } = {}) {
 }
 
 describe('removeAllEntries (erase)', () => {
-  it('removes every entry Life OS owns in the OPFS root: the pool, both copies and anything else', async () => {
-    const root = fakeDirectory(['.lifeos', 'pre-migration.sqlite3', 'pre-import.sqlite3', 'files'])
-    await removeAllEntries(root)
-    expect([...root.entries]).toEqual([])
+  it('removes every entry of the Life OS directory: the pool, both copies and anything else', async () => {
+    const dir = fakeDirectory(['database', 'pre-migration.sqlite3', 'pre-import.sqlite3', 'files'])
+    await removeAllEntries(dir)
+    expect([...dir.entries]).toEqual([])
   })
 
   it('throws when an entry cannot be removed, after trying the others', async () => {
-    const root = fakeDirectory(['.lifeos', 'pre-import.sqlite3'], { stuck: ['.lifeos'] })
-    await expect(removeAllEntries(root)).rejects.toThrow()
-    expect([...root.entries]).toEqual(['.lifeos'])
+    const dir = fakeDirectory(['database', 'pre-import.sqlite3'], { stuck: ['database'] })
+    await expect(removeAllEntries(dir)).rejects.toThrow()
+    expect([...dir.entries]).toEqual(['database'])
+  })
+})
+
+/** An OPFS root holding the Life OS directory (with `inside`) next to another app's entries. */
+function fakeRoot(inside: string[] | null, options: { stuck?: string[] } = {}) {
+  const app = inside ? fakeDirectory(inside, options) : null
+  const root = fakeDirectory(['neja-app.sqlite3', '.neja', ...(app ? [OPFS_APP_DIRECTORY] : [])])
+  return {
+    root,
+    app,
+    handle: {
+      keys: root.keys,
+      removeEntry: root.removeEntry,
+      async getDirectoryHandle(name: string) {
+        if (name === OPFS_APP_DIRECTORY && app && root.entries.has(name)) return app
+        throw new DOMException('Gone.', 'NotFoundError')
+      },
+    },
+  }
+}
+
+describe('removeAppDirectory (erase scope: the origin may be shared with other apps)', () => {
+  it('lives in one directory, life-os/', () => {
+    expect(OPFS_APP_DIRECTORY).toBe('life-os')
+    expect(OPFS_POOL_OPTIONS.directory).toBe('life-os/database')
+  })
+
+  it('removes the Life OS directory and leaves every other entry of the origin root', async () => {
+    const { root, handle } = fakeRoot(['database', 'pre-import.sqlite3'])
+    await removeAppDirectory(handle)
+    expect([...root.entries]).toEqual(['neja-app.sqlite3', '.neja'])
+  })
+
+  it('does nothing when there is no Life OS directory', async () => {
+    const { root, handle } = fakeRoot(null)
+    await removeAppDirectory(handle)
+    expect([...root.entries]).toEqual(['neja-app.sqlite3', '.neja'])
+  })
+
+  it('throws and keeps the directory when an entry inside cannot be removed; other apps untouched', async () => {
+    const { root, app, handle } = fakeRoot(['database', 'pre-import.sqlite3'], { stuck: ['database'] })
+    await expect(removeAppDirectory(handle)).rejects.toThrow()
+    expect([...app!.entries]).toEqual(['database'])
+    expect([...root.entries]).toEqual(['neja-app.sqlite3', '.neja', OPFS_APP_DIRECTORY])
   })
 })

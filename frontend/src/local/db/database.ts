@@ -135,20 +135,27 @@ export function isPoolBusyError(error: unknown): boolean {
 }
 
 /**
- * `preserveOnInitFailure`: without it sqlite-wasm deletes the whole pool directory (the member's database) when
- * init fails for any reason. `forceReinitIfPreviouslyFailed`: lets a later attempt in the same worker try again.
- * `verbosity: 0`: the pool never writes to the console. Its errors still reach the host as exceptions, which shows
- * them as states ("open in another tab", "didn't open"); logged, a second tab printed a console error every start.
+ * Every file Life OS keeps in the origin's OPFS lives under this one directory: the database pool, the
+ * pre-migration and pre-import copies. The origin is not Life OS's alone (a github.io site serves every app its
+ * owner publishes there), so Life OS never writes, reads or erases anything outside it. The one exception is not
+ * ours: opfs-sahpool briefly creates and removes a `.opfs-sahpool-sync-check-*` probe file in the root at start.
+ */
+export const OPFS_APP_DIRECTORY = 'life-os'
+
+/**
+ * `directory`: the pool's files, inside the Life OS directory. `preserveOnInitFailure`: without it sqlite-wasm
+ * deletes the whole pool directory (the member's database) when init fails for any reason.
+ * `forceReinitIfPreviouslyFailed`: lets a later attempt in the same worker try again. `verbosity: 0`: the pool never
+ * writes to the console. Its errors still reach the host as exceptions, which shows them as states ("open in another
+ * tab", "didn't open"); logged, a second tab printed a console error every start.
  */
 export const OPFS_POOL_OPTIONS = {
   name: 'lifeos',
+  directory: `${OPFS_APP_DIRECTORY}/database`,
   preserveOnInitFailure: true,
   forceReinitIfPreviouslyFailed: true,
   verbosity: 0,
 } as const
-
-/** The pool's OPFS directory: sqlite-wasm's default, '.' + the pool name. */
-export const OPFS_POOL_DIRECTORY = `.${OPFS_POOL_OPTIONS.name}`
 
 const isNotFound = (error: unknown) =>
   typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'NotFoundError'
@@ -157,6 +164,11 @@ const isNotFound = (error: unknown) =>
 export interface DirectoryLike {
   keys(): AsyncIterable<string>
   removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>
+}
+
+/** The part of the OPFS root erase uses. */
+export interface RootLike extends DirectoryLike {
+  getDirectoryHandle(name: string): Promise<DirectoryLike>
 }
 
 /**
@@ -178,10 +190,30 @@ export async function removeAllEntries(dir: DirectoryLike): Promise<void> {
 }
 
 /**
- * Worker only. Deletes everything Life OS keeps in this origin's OPFS (Life OS is its only user): the pool
- * directory with every database file, the pre-migration and pre-import copies, and anything else in the root.
- * Every handle on the pool must be closed first. Afterwards this worker can no longer open the pool: start a fresh
- * worker. Throws if anything is left, since `removeVfs` itself only logs a failed removal.
+ * Removes the Life OS directory and everything in it; nothing else in `root`, which other apps on the same origin
+ * may use. Tries every entry inside, then throws if any is left. No directory counts as removed.
+ */
+export async function removeAppDirectory(root: RootLike): Promise<void> {
+  let dir: DirectoryLike
+  try {
+    dir = await root.getDirectoryHandle(OPFS_APP_DIRECTORY)
+  } catch (error) {
+    if (isNotFound(error)) return
+    throw error
+  }
+  await removeAllEntries(dir)
+  try {
+    await root.removeEntry(OPFS_APP_DIRECTORY, { recursive: true })
+  } catch (error) {
+    if (!isNotFound(error)) throw error
+  }
+}
+
+/**
+ * Worker only. Deletes everything Life OS keeps in this origin's OPFS, which is the Life OS directory only: the
+ * pool with every database file, the pre-migration and pre-import copies. Other apps' entries in the origin root are
+ * left alone. Every handle on the pool must be closed first. Afterwards this worker can no longer open the pool:
+ * start a fresh worker. Throws if anything is left, since `removeVfs` itself only logs a failed removal.
  */
 export async function wipeOpfs(): Promise<void> {
   try {
@@ -192,8 +224,8 @@ export async function wipeOpfs(): Promise<void> {
   } catch {
     // The pool may never have opened (a database that failed to start); the files are removed below either way.
   }
-  const root = (await navigator.storage.getDirectory()) as unknown as DirectoryLike
-  await removeAllEntries(root)
+  const root = (await navigator.storage.getDirectory()) as unknown as RootLike
+  await removeAppDirectory(root)
 }
 
 /** Worker only. Uses the opfs-sahpool VFS, which needs no SharedArrayBuffer. */

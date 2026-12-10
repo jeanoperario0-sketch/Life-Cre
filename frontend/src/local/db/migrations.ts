@@ -1,4 +1,4 @@
-import type { Database } from './database'
+import { OPFS_APP_DIRECTORY, type Database } from './database'
 
 export interface Migration {
   version: number
@@ -94,30 +94,35 @@ const SNAPSHOT_FILE = 'pre-migration.sqlite3'
 /** The member's data from just before a backup import replaced it; see backup-service. */
 export const PRE_IMPORT_FILE = 'pre-import.sqlite3'
 
-/** Worker only: keeps one copy as a plain file in the origin's OPFS root. */
+const isNotFound = (error: unknown) => error instanceof DOMException && error.name === 'NotFoundError'
+
+/**
+ * Worker only: keeps one copy as a plain file in the Life OS directory of the origin's OPFS (never its root, which
+ * other apps on the same origin may use). Saving creates the directory; loading or clearing without it finds nothing.
+ */
 export function opfsFileCopy(fileName: string): Snapshots {
-  const root = () => navigator.storage.getDirectory()
+  const dir = async (create: boolean) => (await navigator.storage.getDirectory()).getDirectoryHandle(OPFS_APP_DIRECTORY, { create })
   return {
     async save(bytes) {
-      const handle = await (await root()).getFileHandle(fileName, { create: true })
+      const handle = await (await dir(true)).getFileHandle(fileName, { create: true })
       const writable = await handle.createWritable()
       await writable.write(bytes as BufferSource)
       await writable.close()
     },
     async load() {
       try {
-        const handle = await (await root()).getFileHandle(fileName)
+        const handle = await (await dir(false)).getFileHandle(fileName)
         return new Uint8Array(await (await handle.getFile()).arrayBuffer())
       } catch (error) {
-        if (error instanceof DOMException && error.name === 'NotFoundError') return null
+        if (isNotFound(error)) return null
         throw error
       }
     },
     async clear() {
       try {
-        await (await root()).removeEntry(fileName)
+        await (await dir(false)).removeEntry(fileName)
       } catch (error) {
-        if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+        if (!isNotFound(error)) throw error
       }
     },
   }
