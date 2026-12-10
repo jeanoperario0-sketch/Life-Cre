@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import { LocalRouter } from './router'
+import { LocalError, ok, validate } from './errors'
+import type { Database } from './db/database'
+
+const base = { db: {} as Database, now: new Date('2026-12-10T00:00:00Z'), keys: null }
+
+describe('LocalRouter', () => {
+  it('parses route params and query', async () => {
+    const router = new LocalRouter()
+    router.register('GET', '/habits/:id', (ctx) => ok({ id: ctx.params.id, archived: ctx.query.get('archived') }))
+    const res = await router.dispatch({ method: 'GET', path: '/habits/a%20b/?archived=1' }, base)
+    expect(res).toEqual({ status: 200, json: { data: { id: 'a b', archived: '1' } } })
+  })
+
+  it('returns 501 for an unknown route', async () => {
+    const res = await new LocalRouter().dispatch({ method: 'GET', path: '/nope' }, base)
+    expect(res.status).toBe(501)
+    expect(res.json).toEqual({ error: { code: 'not_available_offline', message: "This part of Life OS isn't available offline yet." } })
+  })
+
+  it('validate throws 422 with fields', async () => {
+    const router = new LocalRouter()
+    router.register('POST', '/x', (ctx) => ok(validate(z.object({ a: z.object({ b: z.string() }) }), ctx.body)))
+    const res = await router.dispatch({ method: 'POST', path: '/x', body: { a: {} } }, base)
+    expect(res.status).toBe(422)
+    const error = (res.json as { error: { code: string; fields: Record<string, string[]> } }).error
+    expect(error.code).toBe('validation_failed')
+    expect(Object.keys(error.fields)).toEqual(['a.b'])
+    expect(error.fields['a.b']!.length).toBeGreaterThan(0)
+  })
+
+  it('maps SQLITE_FULL to 507 storage_full', async () => {
+    const router = new LocalRouter()
+    router.register('POST', '/x', () => { throw new Error('SQLITE_FULL: database or disk is full') })
+    const res = await router.dispatch({ method: 'POST', path: '/x' }, base)
+    expect(res.status).toBe(507)
+    expect(res.json).toEqual({ error: { code: 'storage_full', message: 'Your device is out of space. Free some space, then try again.' } })
+  })
+
+  it('maps other errors to a fixed 500 and LocalError to its envelope', async () => {
+    const router = new LocalRouter()
+    router.register('GET', '/boom', () => { throw new Error('secret journal text') })
+    router.register('GET', '/conflict', () => { throw new LocalError(409, 'version_conflict', 'Changed.', undefined, { id: 1 }) })
+    const boom = await router.dispatch({ method: 'GET', path: '/boom' }, base)
+    expect(boom.status).toBe(500)
+    expect(JSON.stringify(boom.json)).not.toContain('secret')
+    expect(boom.json).toEqual({ error: { code: 'local_error', message: 'Something went wrong on this device. Try again.' } })
+    const conflict = await router.dispatch({ method: 'GET', path: '/conflict' }, base)
+    expect(conflict).toEqual({ status: 409, json: { error: { code: 'version_conflict', message: 'Changed.', current: { id: 1 } } } })
+  })
+})
