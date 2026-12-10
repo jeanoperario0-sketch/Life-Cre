@@ -49,10 +49,26 @@ export function validate<T>(schema: z.ZodType<T>, body: unknown): T {
   throw new LocalError(422, 'validation_failed', 'Some fields need attention.', fields)
 }
 
-/** SQLite or the browser reports the device out of space. Realm-safe: DOMExceptions may come from another global. */
-export function isStorageFullError(error: unknown): boolean {
-  const { name, message } = typeof error === 'object' && error !== null ? (error as { name?: unknown; message?: unknown }) : {}
-  return (typeof message === 'string' && message.includes('SQLITE_FULL')) || name === 'QuotaExceededError'
+/**
+ * SQLite result codes that mean a write could not be stored: SQLITE_FULL (13), SQLITE_IOERR_WRITE (778),
+ * SQLITE_IOERR_FSYNC (1034) and SQLITE_IOERR_TRUNCATE (1546). Life OS's opfs-sahpool VFS answers a full device with a
+ * plain SQLITE_IOERR (10) instead, which also covers errors that have nothing to do with space; that case is found
+ * through the QuotaExceededError the database wrapper attaches as the error's `cause` (database.ts).
+ */
+const STORAGE_FULL_CODES = new Set([13, 778, 1034, 1546])
+const STORAGE_FULL_TEXT = /\bSQLITE_(FULL|IOERR_WRITE|IOERR_FSYNC|IOERR_TRUNCATE)\b/
+
+/**
+ * SQLite or the browser reports the device out of space: by error name, SQLite result code or code name, or a
+ * `cause` that does. Realm-safe: DOMExceptions may come from another global.
+ */
+export function isStorageFullError(error: unknown, depth = 0): boolean {
+  if (typeof error !== 'object' || error === null || depth > 3) return false
+  const { name, message, resultCode, cause } = error as { name?: unknown; message?: unknown; resultCode?: unknown; cause?: unknown }
+  if (name === 'QuotaExceededError') return true
+  if (typeof resultCode === 'number' && STORAGE_FULL_CODES.has(resultCode)) return true
+  if (typeof message === 'string' && STORAGE_FULL_TEXT.test(message)) return true
+  return isStorageFullError(cause, depth + 1)
 }
 
 export function toErrorResponse(error: unknown): LocalResponse {

@@ -17,6 +17,8 @@ const asBytes = (view: ArrayBufferView): Uint8Array => new Uint8Array(view.buffe
 export interface FakeOpfsControl {
   /** While true, growing a file through a sync access handle throws QuotaExceededError. */
   full: boolean
+  /** While true, sync access handle reads throw (a disk I/O error that is not about space). */
+  failReads: boolean
 }
 
 class FakeSyncAccessHandle {
@@ -27,6 +29,7 @@ class FakeSyncAccessHandle {
     this.#control = control
   }
   read(view: ArrayBufferView, options?: { at?: number }): number {
+    if (this.#control.failReads) throw new DOMException('The file could not be read.', 'InvalidStateError')
     const out = asBytes(view)
     const at = options?.at ?? 0
     const available = Math.max(0, Math.min(out.byteLength, this.#file.data.byteLength - at))
@@ -169,18 +172,20 @@ export interface FakeOpfs {
 
 /** Installs a fresh, empty fake OPFS on this realm. */
 export function installFakeOpfs(): FakeOpfs {
-  const control: FakeOpfsControl = { full: false }
+  const control: FakeOpfsControl = { full: false, failReads: false }
   const root = new FakeDirectoryHandle('', control)
   const g = globalThis as Record<string, unknown>
   const saved = {
     FileSystemHandle: g.FileSystemHandle,
     FileSystemDirectoryHandle: g.FileSystemDirectoryHandle,
     FileSystemFileHandle: g.FileSystemFileHandle,
+    FileSystemSyncAccessHandle: g.FileSystemSyncAccessHandle,
     storage: Object.getOwnPropertyDescriptor(navigator, 'storage'),
   }
   g.FileSystemHandle = FakeHandle
   g.FileSystemDirectoryHandle = FakeDirectoryHandle
   g.FileSystemFileHandle = FakeFileHandle
+  g.FileSystemSyncAccessHandle = FakeSyncAccessHandle
   Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => root } })
   return {
     root,
@@ -189,6 +194,7 @@ export function installFakeOpfs(): FakeOpfs {
       g.FileSystemHandle = saved.FileSystemHandle
       g.FileSystemDirectoryHandle = saved.FileSystemDirectoryHandle
       g.FileSystemFileHandle = saved.FileSystemFileHandle
+      g.FileSystemSyncAccessHandle = saved.FileSystemSyncAccessHandle
       if (saved.storage) Object.defineProperty(navigator, 'storage', saved.storage)
       else delete (navigator as unknown as Record<string, unknown>).storage
     },

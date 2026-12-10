@@ -57,6 +57,33 @@ describe('LocalRouter', () => {
     expect(res.json).toEqual({ error: { code: 'storage_full', message: 'Your device is out of space. Free some space, then try again.' } })
   })
 
+  it('maps the write-side SQLite I/O errors and a QuotaExceededError cause to 507 storage_full', async () => {
+    /** Shaped like sqlite-wasm's SQLite3Error: name, resultCode, and the "SQLITE_XXX: sqlite3 result code N: ..." message. */
+    const sqliteError = (resultCode: number, codeName: string, cause?: unknown) =>
+      Object.assign(new Error(`${codeName}: sqlite3 result code ${resultCode}: disk I/O error`, cause ? { cause } : undefined), {
+        name: 'SQLite3Error',
+        resultCode,
+      })
+    const quota = new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    const full = [
+      sqliteError(778, 'SQLITE_IOERR_WRITE'),
+      sqliteError(1034, 'SQLITE_IOERR_FSYNC'),
+      sqliteError(1546, 'SQLITE_IOERR_TRUNCATE'),
+      sqliteError(13, 'SQLITE_FULL'),
+      // opfs-sahpool: a plain SQLITE_IOERR whose cause the database wrapper found to be a full device.
+      sqliteError(10, 'SQLITE_IOERR', quota),
+      Object.assign(new Error('SQLITE_IOERR_WRITE: disk I/O error'), { name: 'SQLite3Error' }),
+    ]
+    const other = [sqliteError(10, 'SQLITE_IOERR'), sqliteError(266, 'SQLITE_IOERR_READ'), sqliteError(14, 'SQLITE_CANTOPEN')]
+    for (const [errors, status] of [[full, 507], [other, 500]] as const) {
+      for (const thrown of errors) {
+        const router = new LocalRouter()
+        router.register('POST', '/x', () => { throw thrown })
+        expect((await router.dispatch({ method: 'POST', path: '/x' }, base)).status, thrown.message).toBe(status)
+      }
+    }
+  })
+
   it('maps other errors to a fixed 500 and LocalError to its envelope', async () => {
     const router = new LocalRouter()
     router.register('GET', '/boom', () => { throw new Error('secret journal text') })

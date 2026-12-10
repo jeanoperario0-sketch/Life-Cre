@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installFakeOpfs, type FakeOpfs } from '@/test/fake-opfs'
 import { openOpfsDatabase, wipeOpfs, type Database } from './database'
 import { opfsImportCopy, opfsSnapshots } from './migrations'
+import { LocalRouter } from '../router'
 
 // The real opfs-sahpool VFS (the browser build of sqlite-wasm), on an in-memory OPFS.
 vi.mock('@sqlite.org/sqlite-wasm', () => import('@/test/sqlite-wasm-browser'))
@@ -74,5 +75,62 @@ describe('OPFS layout: one directory, life-os/ (the origin may be shared with ot
     await foreignEntries(fs)
     await wipeOpfs()
     expect(fs.root.paths()).toEqual(['.neja/', '.neja/cache.bin', 'neja-app.sqlite3'])
+  })
+})
+
+describe('storage full on a real write (opfs-sahpool turns QuotaExceededError into SQLITE_IOERR)', () => {
+  const FULL = { error: { code: 'storage_full', message: 'Your device is out of space. Free some space, then try again.' } }
+
+  async function deviceWithRows() {
+    fs = installFakeOpfs()
+    db = await openOpfsDatabase()
+    db.exec('CREATE TABLE t (note TEXT NOT NULL)')
+    db.exec("INSERT INTO t VALUES ('one'), ('two')")
+    const router = new LocalRouter()
+    const open = db
+    router.register('POST', '/notes', () => {
+      open.transaction(() => open.exec('INSERT INTO t SELECT hex(randomblob(50000)) FROM t'))
+      return { status: 204, json: undefined }
+    })
+    router.register('POST', '/notes/plain', () => {
+      open.exec('INSERT INTO t SELECT hex(randomblob(50000)) FROM t')
+      return { status: 204, json: undefined }
+    })
+    const call = (path: string) => router.dispatch({ method: 'POST', path }, { db: open, now: new Date(), keys: null })
+    return { fs, db: open, call }
+  }
+
+  it('answers 507 storage_full for an INSERT in a transaction, and rolls it back', async () => {
+    const d = await deviceWithRows()
+    d.fs.control.full = true
+    const res = await d.call('/notes')
+    expect(res).toEqual({ status: 507, json: FULL })
+    d.fs.control.full = false
+    expect(d.db.all('SELECT note FROM t ORDER BY note')).toEqual([{ note: 'one' }, { note: 'two' }])
+    // Once there is space again, the same write works.
+    expect((await d.call('/notes')).status).toBe(204)
+  })
+
+  it('answers 507 storage_full for a single INSERT outside a transaction', async () => {
+    const d = await deviceWithRows()
+    d.fs.control.full = true
+    expect(await d.call('/notes/plain')).toEqual({ status: 507, json: FULL })
+    d.fs.control.full = false
+    expect(d.db.all('SELECT note FROM t ORDER BY note')).toEqual([{ note: 'one' }, { note: 'two' }])
+  })
+
+  it('keeps any other disk I/O error a 500, never "out of space"', async () => {
+    const d = await deviceWithRows()
+    // A fresh handle, so the read below goes to storage rather than SQLite's page cache.
+    d.db.close()
+    db = await openOpfsDatabase()
+    const fresh = db
+    const router = new LocalRouter()
+    router.register('GET', '/notes', () => ({ status: 200, json: { data: fresh.all('SELECT note FROM t') } }))
+    d.fs.control.failReads = true
+    const res = await router.dispatch({ method: 'GET', path: '/notes' }, { db: fresh, now: new Date(), keys: null })
+    d.fs.control.failReads = false
+    expect(res.status).toBe(500)
+    expect((res.json as { error: { code: string } }).error.code).toBe('local_error')
   })
 })

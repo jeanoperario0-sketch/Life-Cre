@@ -32,6 +32,11 @@ interface Backend {
    * safe. If it throws, `old` is either still open or closed with the file unchanged.
    */
   replace(bytes: Uint8Array, old: Oo1Database): Oo1Database
+  /**
+   * The storage error behind the last failed statement, if the backend can see one the SQL error hides (see
+   * recordQuotaErrors). Cleared before every statement.
+   */
+  storageError?: { take(): unknown; clear(): void }
 }
 
 // Keep a 64-bit INTEGER exact: bigint only when it does not fit a safe number.
@@ -49,22 +54,35 @@ function normalise<T>(row: T): T {
 function wrap(backend: Backend): Database {
   let db = backend.open()
   const bind = (params?: SqlValue[]) => (params && params.length > 0 ? params : undefined)
+  /** Runs one statement; a storage error the backend saw while it ran becomes the SQL error's `cause`. */
+  const run = <T>(statement: () => T): T => {
+    backend.storageError?.clear()
+    try {
+      return statement()
+    } catch (error) {
+      const cause = backend.storageError?.take()
+      if (cause && error instanceof Error && error.cause === undefined) {
+        Object.defineProperty(error, 'cause', { value: cause, configurable: true, writable: true })
+      }
+      throw error
+    }
+  }
   const self: Database = {
     exec(sql, params) {
-      db.exec({ sql, bind: bind(params) })
+      run(() => db.exec({ sql, bind: bind(params) }))
     },
     all<T>(sql: string, params?: SqlValue[]): T[] {
-      const rows = db.exec({ sql, bind: bind(params), rowMode: 'object', returnValue: 'resultRows' }) as unknown as T[]
+      const rows = run(() => db.exec({ sql, bind: bind(params), rowMode: 'object', returnValue: 'resultRows' })) as unknown as T[]
       return rows.map(normalise)
     },
     get<T>(sql: string, params?: SqlValue[]): T | undefined {
       return self.all<T>(sql, params)[0]
     },
     transaction<T>(fn: () => T): T {
-      db.exec('BEGIN IMMEDIATE')
+      run(() => db.exec('BEGIN IMMEDIATE'))
       try {
         const result = fn()
-        db.exec('COMMIT')
+        run(() => db.exec('COMMIT'))
         return result
       } catch (error) {
         try {
@@ -228,8 +246,53 @@ export async function wipeOpfs(): Promise<void> {
   await removeAppDirectory(root)
 }
 
+const isQuotaError = (error: unknown) =>
+  typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'QuotaExceededError'
+
+/** The last QuotaExceededError a sync access handle threw in this worker, until the next statement starts. */
+let lastQuotaError: unknown = null
+const RECORDING = Symbol.for('lifeos.record-quota-errors')
+
+/**
+ * opfs-sahpool catches the QuotaExceededError a full device throws from a file write, returns a plain SQLITE_IOERR
+ * to SQLite and keeps the original to itself, so the SQL error alone cannot tell "out of space" from any other disk
+ * error. This wraps the sync access handle's write, truncate and flush (in this worker's global only, once) to note
+ * such an error, then rethrows it unchanged. The database wrapper attaches it as the failed statement's `cause`,
+ * which isStorageFullError reads. Nothing is logged.
+ */
+function recordQuotaErrors(): void {
+  const handle = (globalThis as unknown as { FileSystemSyncAccessHandle?: { prototype: Record<PropertyKey, unknown> } }).FileSystemSyncAccessHandle
+  const proto = handle?.prototype
+  if (!proto || proto[RECORDING]) return
+  for (const method of ['write', 'truncate', 'flush']) {
+    const original = proto[method]
+    if (typeof original !== 'function') continue
+    proto[method] = function (this: unknown, ...args: unknown[]) {
+      try {
+        return (original as (...a: unknown[]) => unknown).apply(this, args)
+      } catch (error) {
+        if (isQuotaError(error)) lastQuotaError = error
+        throw error
+      }
+    }
+  }
+  proto[RECORDING] = true
+}
+
+const quotaErrors = {
+  take(): unknown {
+    const error = lastQuotaError
+    lastQuotaError = null
+    return error
+  },
+  clear(): void {
+    lastQuotaError = null
+  },
+}
+
 /** Worker only. Uses the opfs-sahpool VFS, which needs no SharedArrayBuffer. */
 export async function openOpfsDatabase(): Promise<Database> {
+  recordQuotaErrors()
   const sqlite3 = await loadSqlite()
   let poolUtil: Awaited<ReturnType<Sqlite3Static['installOpfsSAHPoolVfs']>>
   try {
@@ -241,6 +304,7 @@ export async function openOpfsDatabase(): Promise<Database> {
   const open = () => new poolUtil.OpfsSAHPoolDb(OPFS_FILE)
   return wrap({
     open,
+    storageError: quotaErrors,
     exportBytes: () => poolUtil.exportFile(OPFS_FILE),
     replace(bytes, old) {
       old.close() // the pool file must be closed before it is overwritten
