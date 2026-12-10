@@ -272,6 +272,8 @@ describe('Erase', () => {
     setLocalClient(client)
     const state = { lock: 'locked' }
     const { calls } = stubTransport(lockedRoutes(state))
+    // Persistent storage was asked for the erased data; the next setup must ask again.
+    localStorage.setItem(PERSIST_ASKED_KEY, 'denied')
     const user = userEvent.setup()
     const { router, container } = renderRoute('/erase')
     expect(await screen.findByRole('heading', { level: 1, name: 'Erase Life OS' })).toBeInTheDocument()
@@ -284,6 +286,7 @@ describe('Erase', () => {
     expect(await screen.findByText('Type ERASE to confirm.')).toBeInTheDocument()
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(calls.some((c) => c.key === 'POST /local/erase')).toBe(false)
+    expect(localStorage.getItem(PERSIST_ASKED_KEY)).toBe('denied')
 
     await user.clear(input)
     await user.type(input, 'ERASE')
@@ -291,6 +294,7 @@ describe('Erase', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/setup'))
     expect(calls.find((c) => c.key === 'POST /local/erase')?.body).toEqual({ confirm: 'ERASE' })
     expect(client.retries).toBe(1)
+    expect(localStorage.getItem(PERSIST_ASKED_KEY)).toBeNull()
   })
 
   it('waits for a running restore without restarting the worker', async () => {
@@ -300,12 +304,15 @@ describe('Erase', () => {
       'GET /local/lock': () => json({ state: 'locked', retry_after_seconds: 0, auto_lock_minutes: 5 }),
       'POST /local/erase': () => fail(409, 'restore_running', 'A restore is running. Wait for it to finish.'),
     })
+    localStorage.setItem(PERSIST_ASKED_KEY, 'granted')
     const user = userEvent.setup()
     const { router } = renderRoute('/erase')
     await user.type(await screen.findByLabelText('Type ERASE to confirm'), 'ERASE')
     await user.click(screen.getByRole('button', { name: 'Erase everything' }))
     expect(await screen.findByText('A restore is running. Wait for it to finish.')).toBeInTheDocument()
     expect(client.retries).toBe(0)
+    // Nothing was erased, so the answer still stands.
+    expect(localStorage.getItem(PERSIST_ASKED_KEY)).toBe('granted')
     expect(router.state.location.pathname).toBe('/erase')
   })
 

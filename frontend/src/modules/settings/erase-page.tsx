@@ -11,6 +11,7 @@ import { getLocalClient } from '@/local/client'
 import { ApiError } from '@/services/api-client'
 import { clearMemberData, LOCK_QUERY_KEY } from '@/services/query-client'
 import { useEraseDevice } from './api'
+import { forgetPersistentStorageRequest } from './storage'
 
 const CONFIRM_WORD = 'ERASE'
 const CONFIRM_MESSAGE = 'Type ERASE to confirm.'
@@ -42,6 +43,7 @@ export function ErasePage() {
         clearMemberData(queryClient)
         // The old lock state must not route the member anywhere: the fresh worker answers again.
         queryClient.removeQueries({ queryKey: LOCK_QUERY_KEY })
+        forgetPersistentStorageRequest()
         getLocalClient()?.retry()
         toast.success('Life OS was erased on this device.')
         navigate('/setup', { replace: true })

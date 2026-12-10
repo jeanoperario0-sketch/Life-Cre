@@ -18,6 +18,15 @@ export async function requestPersistentStorageOnce(): Promise<void> {
   }
 }
 
+/** After erase: the answer belonged to the erased data, so the next setup asks again. Never throws. */
+export function forgetPersistentStorageRequest(): void {
+  try {
+    localStorage.removeItem(PERSIST_ASKED_KEY)
+  } catch {
+    // Storage blocked: nothing was recorded either.
+  }
+}
+
 /** Whether the browser keeps Life OS data when space runs low. false when the browser cannot say. */
 export async function storagePersisted(): Promise<boolean> {
   try {
