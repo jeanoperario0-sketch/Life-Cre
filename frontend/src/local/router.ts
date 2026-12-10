@@ -24,7 +24,14 @@ export interface HandlerContext {
 
 export type Handler = (ctx: HandlerContext) => LocalResponse | Promise<LocalResponse>
 
+/**
+ * Runs before every matched handler with the route key, e.g. `GET /habits/:id`. Throw a LocalError to refuse.
+ * Unknown routes never reach it, so they stay 501.
+ */
+export type Guard = (key: string, ctx: HandlerContext) => void
+
 interface Route {
+  key: string
   method: HttpMethod
   segments: string[]
   handler: Handler
@@ -34,9 +41,15 @@ const split = (path: string) => path.split('/').filter((s) => s !== '')
 
 export class LocalRouter {
   private routes: Route[] = []
+  private guards: Guard[] = []
 
   register(method: HttpMethod, pattern: string, handler: Handler): void {
-    this.routes.push({ method, segments: split(pattern), handler })
+    const segments = split(pattern)
+    this.routes.push({ key: `${method} /${segments.join('/')}`, method, segments, handler })
+  }
+
+  guard(guard: Guard): void {
+    this.guards.push(guard)
   }
 
   async dispatch(req: LocalRequest, base: Omit<HandlerContext, 'params' | 'query' | 'body'>): Promise<LocalResponse> {
@@ -47,7 +60,9 @@ export class LocalRouter {
         if (route.method !== req.method) continue
         const params = match(route.segments, parts)
         if (!params) continue
-        return await route.handler({ ...base, params, query: new URLSearchParams(search), body: req.body })
+        const ctx: HandlerContext = { ...base, params, query: new URLSearchParams(search), body: req.body }
+        for (const guard of this.guards) guard(route.key, ctx)
+        return await route.handler(ctx)
       }
       throw new LocalError(501, 'not_available_offline', "This part of Life OS isn't available offline yet.")
     } catch (error) {

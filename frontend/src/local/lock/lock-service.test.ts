@@ -308,6 +308,16 @@ describe('LockService', () => {
     expect(attempts(db)).toEqual({ failed_attempts: 0, locked_until: null })
   })
 
+  it('retryAfterSeconds reports the running delay, and 0 before setup', async () => {
+    expect(new LockService(await freshDb(), clock().now, FAST).retryAfterSeconds()).toBe(0)
+    const { time, service } = await setUp()
+    expect(service.retryAfterSeconds()).toBe(0)
+    await failTimes(service, 6)
+    expect(service.retryAfterSeconds()).toBe(30)
+    time.advance(12)
+    expect(service.retryAfterSeconds()).toBe(18)
+  })
+
   it('unlock before setup reads no_pin', async () => {
     const service = new LockService(await freshDb(), clock().now, FAST)
     expect(await service.unlock(PIN)).toEqual({ state: 'no_pin' })

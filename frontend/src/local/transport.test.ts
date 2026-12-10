@@ -183,3 +183,16 @@ describe('localTransport with a worker', () => {
     expect(res.status).toBe(503)
   })
 })
+
+describe('host wiring', () => {
+  it('builds one lock service: locked routes answer 423 until the PIN unlocks them', async () => {
+    const client = startLocalClient(fakeWorker(memoryHost()))
+    await until(client, 'ready')
+    const send = localTransport(client)
+    expect((await send({ method: 'GET', path: '/local/lock' })).json).toEqual({ data: { state: 'no_pin', auto_lock_minutes: 5 } })
+    expect((await send({ method: 'GET', path: '/me' })).status).toBe(423)
+    expect((await send({ method: 'POST', path: '/local/lock/setup', body: { pin: '123456', display_name: 'Sam', currency: 'PHP' } })).status).toBe(204)
+    expect((await send({ method: 'POST', path: '/local/lock/unlock', body: { pin: '123456' } })).json).toMatchObject({ data: { state: 'unlocked' } })
+    expect((await send({ method: 'GET', path: '/me' })).status).toBe(200)
+  }, 20_000)
+})

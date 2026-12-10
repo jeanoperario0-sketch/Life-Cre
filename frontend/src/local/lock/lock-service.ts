@@ -71,6 +71,12 @@ export class LockService {
     return this.#ring
   }
 
+  /** Seconds before the next PIN attempt is checked; 0 when no delay runs or before setup. */
+  retryAfterSeconds(): number {
+    const row = this.#row()
+    return row ? this.#retryAfter(row) : 0
+  }
+
   /** Also cancels any unlock still deriving its key: that unlock will not install the ring. */
   lock(): void {
     this.#generation++

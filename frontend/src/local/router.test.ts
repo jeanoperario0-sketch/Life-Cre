@@ -20,6 +20,24 @@ describe('LocalRouter', () => {
     expect(res.json).toEqual({ error: { code: 'not_available_offline', message: "This part of Life OS isn't available offline yet." } })
   })
 
+  it('runs the guard with the matched route key before the handler, not for unknown routes', async () => {
+    const router = new LocalRouter()
+    const seen: string[] = []
+    router.guard((key) => {
+      seen.push(key)
+      if (key === 'GET /closed/:id') throw new LocalError(423, 'locked', 'Life OS is locked.')
+    })
+    router.register('GET', '/open', () => ok('yes'))
+    router.register('GET', '/closed/:id', () => ok('no'))
+    expect((await router.dispatch({ method: 'GET', path: '/open?x=1' }, base)).status).toBe(200)
+    expect(await router.dispatch({ method: 'GET', path: '/closed/7' }, base)).toEqual({
+      status: 423,
+      json: { error: { code: 'locked', message: 'Life OS is locked.' } },
+    })
+    expect((await router.dispatch({ method: 'GET', path: '/missing' }, base)).status).toBe(501)
+    expect(seen).toEqual(['GET /open', 'GET /closed/:id'])
+  })
+
   it('validate throws 422 with fields', async () => {
     const router = new LocalRouter()
     router.register('POST', '/x', (ctx) => ok(validate(z.object({ a: z.object({ b: z.string() }) }), ctx.body)))
