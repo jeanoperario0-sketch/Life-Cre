@@ -48,23 +48,47 @@ class WorkerRequest {
 
 /**
  * Runs the whole worker template against fake `self`, `caches` and `fetch`. `cached` holds this version's cache by
- * absolute URL; `network` answers fetches by absolute URL (missing = offline).
+ * absolute URL; `network` answers fetches by absolute URL (missing = offline). `cacheGone`: this version's cache was
+ * deleted (by another app on the same origin), so `caches.has` says no and nothing matches until it is refilled.
  */
-function runWorker(precache: string[], cached: Record<string, string>, network: Record<string, Response> = {}) {
+function runWorker(
+  precache: string[],
+  cached: Record<string, string>,
+  network: Record<string, Response> = {},
+  { cacheGone = false, failRefill = false } = {},
+) {
   const origin = 'https://example.github.io'
   const listeners: Record<string, (event: unknown) => void> = {}
   const self = {
     location: { href: `${origin}/life-os-app/sw.js`, origin },
+    registration: { scope: `${origin}/life-os-app/` },
     addEventListener: (type: string, fn: (event: unknown) => void) => void (listeners[type] = fn),
     clients: { claim: async () => undefined },
-    skipWaiting: () => undefined,
+    skipWaiting: vi.fn(async () => undefined),
   }
+  const state = { present: !cacheGone, opened: 0 }
   const added: WorkerRequest[] = []
+  const deleted: string[] = []
   const urlOf = (r: string | WorkerRequest) => (typeof r === 'string' ? new URL(r, origin).href : r.url)
   const caches = {
-    open: async () => ({ addAll: async (requests: WorkerRequest[]) => void added.push(...requests) }),
-    match: async (r: string | WorkerRequest) => (urlOf(r) in cached ? new Response(cached[urlOf(r)]) : undefined),
-    keys: async () => [],
+    open: async () => {
+      state.opened++
+      state.present = true
+      return {
+        addAll: async (requests: WorkerRequest[]) => {
+          if (failRefill) throw new TypeError('Failed to fetch')
+          added.push(...requests)
+        },
+      }
+    },
+    has: async (name: string) => state.present && name === 'lifeos-shell-test',
+    match: async (r: string | WorkerRequest) => (state.present && urlOf(r) in cached ? new Response(cached[urlOf(r)]) : undefined),
+    keys: async () => (state.present ? ['lifeos-shell-test'] : []),
+    delete: async (name: string) => {
+      deleted.push(name)
+      if (name === 'lifeos-shell-test') state.present = false
+      return true
+    },
   }
   const fetch = vi.fn(async (r: string | WorkerRequest) => {
     const hit = network[urlOf(r)]
@@ -78,17 +102,34 @@ function runWorker(precache: string[], cached: Record<string, string>, network: 
 
   return {
     added,
+    deleted,
     fetch,
+    self,
+    state,
     async install() {
       let done: Promise<unknown> = Promise.resolve()
       listeners.install({ waitUntil: (p: Promise<unknown>) => void (done = p) })
       await done
     },
-    /** Dispatches a fetch event; resolves to the response text, or null when the worker left it to the browser. */
+    /**
+     * Dispatches a fetch event; resolves to the response text, or null when the worker left it to the browser.
+     * Waits for any work the worker kept alive with waitUntil.
+     */
     async request(url: string, mode = 'cors'): Promise<string | null> {
       let answer: Promise<Response> | null = null
-      listeners.fetch({ request: new WorkerRequest(url, { mode }), respondWith: (p: Promise<Response>) => void (answer = p) })
-      return answer ? (await answer as Response).text() : null
+      const kept: Promise<unknown>[] = []
+      listeners.fetch({
+        request: new WorkerRequest(url, { mode }),
+        respondWith: (p: Promise<Response>) => void (answer = p),
+        waitUntil: (p: Promise<unknown>) => void kept.push(p),
+      })
+      const text = answer ? await (await answer as Response).text() : null
+      await Promise.all(kept)
+      return text
+    },
+    /** Posts a message to the worker from `sourceUrl` (a window client), or with no source at all. */
+    message(data: unknown, sourceUrl: string | null) {
+      listeners.message({ data, source: sourceUrl === null ? null : { url: sourceUrl } })
     },
   }
 }
@@ -156,6 +197,80 @@ describe('service worker rules (ADR-0015, OFF-004)', () => {
     const worker = runWorker(['assets/index-abc.js'], { 'https://example.github.io/life-os-app/assets/index-abc.js': 'code' })
     expect(await worker.request('https://example.github.io/life-os-app/assets/index-abc.js')).toBe('code')
     expect(worker.fetch).not.toHaveBeenCalled()
+  })
+
+  it('refills its precache when another app on the origin deleted it, fetching only its own files, then serves from it', async () => {
+    const precache = ['index.html', 'manifest.webmanifest', 'assets/index-abc.js']
+    const worker = runWorker(precache, { 'https://example.github.io/life-os-app/index.html': 'cached shell' }, {
+      'https://example.github.io/life-os-app/today': new Response('not found', { status: 404 }),
+      'https://example.github.io/life-os-app/index.html': new Response('shell from the host'),
+      'https://example.github.io/life-os-app/assets/index-abc.js': new Response('code from the host'),
+    }, { cacheGone: true })
+    // The page still opens from the network as before...
+    expect(await worker.request('https://example.github.io/life-os-app/today', 'navigate')).toBe('shell from the host')
+    // ...and the whole precache is filled again, bypassing the HTTP cache, every URL under the base path.
+    expect(worker.added.map((r) => [r.url, r.cache])).toEqual([
+      ['https://example.github.io/life-os-app/index.html', 'reload'],
+      ['https://example.github.io/life-os-app/manifest.webmanifest', 'reload'],
+      ['https://example.github.io/life-os-app/assets/index-abc.js', 'reload'],
+    ])
+    expect(worker.fetch.mock.calls.map(([r]) => (typeof r === 'string' ? new URL(r, 'https://example.github.io').href : r.url))
+      .every((url) => url.startsWith('https://example.github.io/life-os-app/'))).toBe(true)
+    // From now on the page opens from the refilled cache, without the network.
+    worker.fetch.mockClear()
+    expect(await worker.request('https://example.github.io/life-os-app/journal', 'navigate')).toBe('cached shell')
+    expect(worker.fetch).not.toHaveBeenCalled()
+  })
+
+  it('refills the precache on a missed asset too, and only once while a refill runs', async () => {
+    const worker = runWorker(['assets/index-abc.js', 'assets/style-abc.css'], {}, {
+      'https://example.github.io/life-os-app/assets/index-abc.js': new Response('code'),
+      'https://example.github.io/life-os-app/assets/style-abc.css': new Response('style'),
+    }, { cacheGone: true })
+    const [a, b] = await Promise.all([
+      worker.request('https://example.github.io/life-os-app/assets/index-abc.js'),
+      worker.request('https://example.github.io/life-os-app/assets/style-abc.css'),
+    ])
+    expect([a, b]).toEqual(['code', 'style'])
+    expect(worker.state.opened).toBe(1)
+    expect(worker.added.map((r) => r.url)).toEqual([
+      'https://example.github.io/life-os-app/assets/index-abc.js',
+      'https://example.github.io/life-os-app/assets/style-abc.css',
+    ])
+  })
+
+  it('does not refill while its cache is there, and leaves other paths alone even when the cache is gone', async () => {
+    const present = runWorker(['index.html'], {}, { 'https://example.github.io/life-os-app/today': new Response('page') })
+    await present.request('https://example.github.io/life-os-app/today', 'navigate')
+    expect(present.state.opened).toBe(0)
+
+    const gone = runWorker(['index.html'], {}, {}, { cacheGone: true })
+    expect(await gone.request('https://example.github.io/other-app/', 'navigate')).toBeNull()
+    expect(await gone.request('https://example.github.io/life-os-app/version.json')).toBeNull()
+    expect(gone.state.opened).toBe(0)
+    expect(gone.fetch).not.toHaveBeenCalled()
+  })
+
+  it('drops a refill that failed (offline), so the next miss tries again', async () => {
+    const worker = runWorker(['index.html'], {}, { 'https://example.github.io/life-os-app/today': new Response('shell') }, {
+      cacheGone: true,
+      failRefill: true,
+    })
+    expect(await worker.request('https://example.github.io/life-os-app/today', 'navigate')).toBe('shell')
+    expect(worker.deleted).toEqual(['lifeos-shell-test'])
+    expect(worker.state.present).toBe(false)
+  })
+
+  it('activates a waiting version only when Life OS itself asks, never for another app on the same origin', () => {
+    const worker = runWorker(['index.html'], {})
+    worker.message({ type: 'SKIP_WAITING' }, 'https://example.github.io/neja-app/')
+    worker.message({ type: 'SKIP_WAITING' }, 'https://example.github.io/life-os-app-other/')
+    worker.message({ type: 'SKIP_WAITING' }, null)
+    expect(worker.self.skipWaiting).not.toHaveBeenCalled()
+    worker.message({ type: 'OTHER' }, 'https://example.github.io/life-os-app/settings/app')
+    expect(worker.self.skipWaiting).not.toHaveBeenCalled()
+    worker.message({ type: 'SKIP_WAITING' }, 'https://example.github.io/life-os-app/settings/app')
+    expect(worker.self.skipWaiting).toHaveBeenCalledTimes(1)
   })
 
   it('precaches the app with paths relative to the worker: wasm included, no source maps, no worker, no version file', () => {

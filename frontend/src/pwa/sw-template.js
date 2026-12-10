@@ -18,7 +18,12 @@
  *    pair an older index.html with this version's files.
  *  - Cache lookups ignore Vary: a host answering "Vary: Origin" would otherwise miss for the page's
  *    crossorigin module scripts, and the app would not open offline.
- *  - A new version waits until the member chooses "Reload" (SKIP_WAITING message).
+ *  - A new version waits until the member chooses "Reload" (SKIP_WAITING message) or every Life OS window is
+ *    closed. The message counts only from a Life OS page (a client under this worker's scope): other apps on the
+ *    same origin (a github.io site serves all of its owner's apps) may post SKIP_WAITING to every registration.
+ *  - Other apps on the same origin may also delete every cache. When a request under the base path misses this
+ *    version's cache because the cache is gone, the request is answered from the network as above, and the
+ *    precache is filled again (the same files, the same cache: 'reload' requests, all under the base path).
  */
 const VERSION = '__LIFEOS_VERSION__'
 const PRECACHE = __LIFEOS_PRECACHE__
@@ -39,8 +44,31 @@ function navigationFallback(base) {
   return `${base}index.html`
 }
 
+/** Fills this version's cache with every precached file, bypassing the HTTP cache. URLs are relative to this worker. */
+function precache() {
+  return caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' }))))
+}
+
+/** The refill in progress, so the many misses of one page load start one refill only. */
+let refilling = null
+
+/**
+ * Fills the precache again if this version's cache is gone (another app on the origin deleted it). A refill that
+ * fails (offline) leaves no empty cache behind, so a later miss tries again. Never throws.
+ */
+function refillIfGone() {
+  refilling ??= caches
+    .has(CACHE)
+    .then((present) => (present ? undefined : precache().catch(() => caches.delete(CACHE))))
+    .catch(() => undefined)
+    .finally(() => {
+      refilling = null
+    })
+  return refilling
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' })))))
+  event.waitUntil(precache())
 })
 
 self.addEventListener('activate', (event) => {
@@ -52,8 +80,13 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+/** True for a message from a Life OS page: a client whose URL is under this worker's scope. */
+function fromLifeOs(source) {
+  return !!source && typeof source.url === 'string' && source.url.startsWith(self.registration.scope)
+}
+
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
+  if (event.data && event.data.type === 'SKIP_WAITING' && fromLifeOs(event.source)) self.skipWaiting()
 })
 
 self.addEventListener('fetch', (event) => {
@@ -63,8 +96,20 @@ self.addEventListener('fetch', (event) => {
   if (strategy === 'navigate') {
     const fromHost = () =>
       fetch(request).then((response) => (response.status >= 400 ? fetch(navigationFallback(BASE)).catch(() => response) : response))
-    event.respondWith(caches.match(navigationFallback(BASE), { cacheName: CACHE, ignoreVary: true }).then((hit) => hit || fromHost()))
+    event.respondWith(
+      caches.match(navigationFallback(BASE), { cacheName: CACHE, ignoreVary: true }).then((hit) => {
+        if (hit) return hit
+        event.waitUntil(refillIfGone())
+        return fromHost()
+      }),
+    )
     return
   }
-  event.respondWith(caches.match(request, { cacheName: CACHE, ignoreVary: true }).then((hit) => hit || fetch(request)))
+  event.respondWith(
+    caches.match(request, { cacheName: CACHE, ignoreVary: true }).then((hit) => {
+      if (hit) return hit
+      event.waitUntil(refillIfGone())
+      return fetch(request)
+    }),
+  )
 })
