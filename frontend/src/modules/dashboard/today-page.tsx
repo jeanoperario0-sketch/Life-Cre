@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { useTodaySummary, type TodayHabit, type TodaySummary } from './api'
 import type { Me } from '@/modules/auth/api'
 import { useHabitDay } from '@/modules/habits/api'
+import { BackupReminder } from '@/modules/settings/backup-reminder'
 
 /**
  * Today (FR-CORE-012), R1 layout without the day dial (UX-D1).
@@ -29,6 +30,7 @@ export function TodayPage() {
         title={greetingFor(hourIn(me.time_zone))}
         description="Your day at a glance."
       />
+      <BackupReminder />
       <p className="mb-6 inline-flex flex-wrap items-center gap-2 rounded-full bg-card px-3 py-1 text-sm text-muted-foreground shadow-raised">
         <Badge variant="secondary">Summary</Badge>
         Log water, sleep, mood and gratitude in{' '}
@@ -42,13 +44,16 @@ export function TodayPage() {
   )
 }
 
+/** The areas Today has a section for. Hidden by the member when none is in `visible_modules`. */
+const TODAY_AREAS = ['habits', 'plan', 'self_care', 'journal', 'money'] as const
+
 function TodayBody({ me, query }: { me: Me; query: ReturnType<typeof useTodaySummary> }) {
   if (query.isPending) return <LoadingState label="Loading today" rows={5} />
   if (query.error) return <ErrorState title="Today didn't load" error={query.error} onRetry={() => void query.refetch()} />
   const data: TodaySummary = query.data
   const nothingVisible = !data.habits && !data.plan && !data.mood && !data.water && !data.journal && !data.money
 
-  if (nothingVisible) {
+  if (nothingVisible && !TODAY_AREAS.some((area) => me.visible_modules.includes(area))) {
     return (
       <EmptyState
         title="All areas are hidden"
@@ -60,6 +65,11 @@ function TodayBody({ me, query }: { me: Me; query: ReturnType<typeof useTodaySum
         }
       />
     )
+  }
+
+  // Not hidden, yet no section: no area is on this device yet (each module plan fills its own section).
+  if (nothingVisible) {
+    return <EmptyState title="Nothing here yet" description="Habits, Plan, Self-care, Journal and Money arrive on Today in coming updates." />
   }
 
   return (

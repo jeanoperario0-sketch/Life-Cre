@@ -65,13 +65,10 @@ export function WelcomePage() {
       <h1 id="page-title" tabIndex={-1} className="font-heading text-[clamp(2.5rem,8vw,3.5rem)] leading-[0.95] font-extrabold tracking-[-0.04em] outline-none">
         Your whole day, in one place.
       </h1>
-      <p className="text-lg text-muted-foreground">Routines, mood, journal and money — private to you, on every device.</p>
+      <p className="text-lg text-muted-foreground">Routines, mood, journal and money, kept on this device and locked with your PIN.</p>
       <div className="flex flex-wrap gap-3">
         <Button asChild size="lg">
-          <Link to="/sign-in">Sign in</Link>
-        </Button>
-        <Button asChild size="lg" variant="outline">
-          <Link to="/register">Create an account</Link>
+          <Link to="/today">Open Life OS</Link>
         </Button>
       </div>
       <AndroidAppLink />
@@ -79,6 +76,7 @@ export function WelcomePage() {
   )
 }
 
+/** Placeholder until erase arrives with backup (it replaces this page). */
 export function NotFoundPage() {
   return (
     <div className="mx-auto max-w-md space-y-4 p-8">

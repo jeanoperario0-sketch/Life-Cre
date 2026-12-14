@@ -18,9 +18,9 @@
 
 | ID | Question | Blocks R1 | Needed by | Status |
 |---|---|---|---|---|
-| OQ-01 | Single-person deployment or multi-user service? | Yes | Phase 02 | Open |
+| OQ-01 | Single-person deployment or multi-user service? | Yes | Phase 02 | Decided 2026-12-10 |
 | OQ-02 | Open registration or invite-only for R1? Who issues invitations? | Yes | Phase 02 | Open |
-| OQ-03 | What works offline, and how are sync conflicts resolved? | No | Before any offline work | Open |
+| OQ-03 | What works offline, and how are sync conflicts resolved? | No | Before any offline work | Decided 2026-12-10 |
 | OQ-04 | Which notification channels, and which defaults? | Yes | Phase 02 | Open |
 | OQ-05 | Will records ever be shared with other people? Which export formats? | No | Before R2 planning | Open |
 | OQ-06 | Hosting provider, region, budget, availability, backup targets | Yes | Phase 03 | Open |
@@ -58,6 +58,7 @@
 - **Options:** (a) Private deployment for the owner and maybe family, each with their own account. (b) Public consumer service. (c) Private beta first, public later.
 - **Recommendation:** (c). It fits the isolation design, keeps legal and support load small at R1, and keeps (b) open.
 - **Blocks R1:** Yes.
+- **Decision (owner, 2026-12-10):** None of the options as written: Life OS runs on one device for one member, with no accounts, no server and no sync. Each person uses their own device; nothing is shared. Recorded in ADR-0027 item 1.
 
 ### OQ-02 — Registration mode and invitations
 - **Question:** Is R1 registration `open` or `invite_only`? If invite-only, who creates invitations and how?
@@ -74,6 +75,7 @@
 - **Options for conflict strategy:** (a) Last write wins per record. (b) Last write wins per field. (c) Server wins and the member is shown the discarded copy. (d) Manual merge for journal and notes, (b) for other records. (e) Append-only for logs (water, mood, habit completions) so they never conflict, with (d) for editable documents.
 - **Recommendation:** Keep R1 online-first. When offline is needed, start with (e) for quick logs only.
 - **Blocks R1:** No.
+- **Decision (owner, 2026-12-10):** Every module works offline, and all member data is stored on the device (on-device SQLite; the journal encrypted under a PIN-protected key). One device only, no sync, so no conflict strategy is needed. The internet is used only to receive new versions of the app. Recorded in ADR-0027 items 1, 2, 5 and 8.
 
 ### OQ-04 — Notification channels and defaults
 - **Question:** Beyond in-app and transactional email (both resolved), which channels deliver reminders: reminder email, web push, mobile push, SMS? What is on by default for each category?
@@ -280,3 +282,5 @@ Raised during Phase 07 planning (2026-12-01). Owner decided: **do not build**; k
 | OQ | Decision | Decided by | Date | SRS updated |
 |---|---|---|---|---|
 | OQ-11 | Option (b): application-level encryption with server-managed keys (AES-256-GCM, dedicated key ring, decrypt-and-match search). ADR-0008 accepted. | Owner | 2026-12-02 | No (NFR-SEC-014 already allows it) |
+| OQ-01 | One device, one member: no accounts, no server, no sync. ADR-0027 accepted. | Owner | 2026-12-10 | No |
+| OQ-03 | Everything works offline with all data on the device; no sync, so no conflicts. ADR-0027 accepted. | Owner | 2026-12-10 | No |

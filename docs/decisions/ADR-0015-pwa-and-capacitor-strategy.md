@@ -1,6 +1,6 @@
 # ADR-0015: One web codebase for browser, PWA, and Capacitor; online-first
 
-- **Status:** Accepted, except push timing (**OQ-04**), which needs owner approval. Minimum OS versions decided 2026-12-02 (item 8)
+- **Status:** Accepted, except push timing (**OQ-04**), which needs owner approval. Minimum OS versions decided 2026-12-02 (item 8). **Amended by ADR-0027** (owner, 2026-12-10): offline-first with data on the device; no Capacitor release.
 - **Date:** 2026-12-01
 - **Deciders:** Architect (Phase 02); owner for OQ-04, OQ-25
 - **Related:** ARCH §1, §2, OFF-001..006, FR-NOT-005, FR-JRN-009, NFR-CMP-001..004, `docs/architecture/05-pwa-and-capacitor.md`

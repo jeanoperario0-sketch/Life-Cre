@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { LocalRequest } from '@/local/router'
+import type { LocalResponse } from '@/local/errors'
 
 /**
  * Single entry point for HTTP calls to the Life OS API (ADR-0007, ADR-0014).
@@ -107,9 +109,20 @@ export interface RequestOptions<T> {
   idempotencyKey?: string
 }
 
-export async function apiRequest<T = void>(path: string, options: RequestOptions<T> = {}): Promise<T> {
-  const { method = 'GET', body, schema, signal, rawPath, idempotencyKey } = options
-  const url = rawPath ? path : `${API_BASE}${path}`
+export type TransportRequest = LocalRequest & {
+  signal?: AbortSignal
+  /** `path` is absolute (it already includes /api/v1 where that applies). */
+  rawPath?: boolean
+  idempotencyKey?: string
+}
+
+/** How a request reaches the data: over HTTP (`fetchTransport`) or to the on-device worker (`localTransport`). */
+export type ApiTransport = (req: TransportRequest) => Promise<LocalResponse>
+
+/** HTTP path to the Laravel API: today's behavior, kept for MSW-based tests. */
+export const fetchTransport: ApiTransport = async (req) => {
+  const { method, body, signal, rawPath, idempotencyKey } = req
+  const url = rawPath ? req.path : `${API_BASE}${req.path}`
 
   const send = async (): Promise<Response> => {
     if (method !== 'GET') await ensureCsrfCookie()
@@ -142,8 +155,9 @@ export async function apiRequest<T = void>(path: string, options: RequestOptions
     throw new ApiError({ status: 0, code: 'network_error', message: "Can't reach Life OS. Check your connection and try again." })
   }
 
-  if (response.status === 204 || response.status === 202 && response.headers.get('content-length') === '0') {
-    return undefined as T
+  const retryAfter = response.headers.get('Retry-After') ?? undefined
+  if (response.status === 204 || (response.status === 202 && response.headers.get('content-length') === '0')) {
+    return { status: 204, json: undefined, retryAfter }
   }
 
   let json: unknown = null
@@ -155,8 +169,31 @@ export async function apiRequest<T = void>(path: string, options: RequestOptions
       json = null
     }
   }
+  return { status: response.status, json, retryAfter }
+}
 
-  if (!response.ok) throw toApiError(response.status, json, response.headers.get('Retry-After'))
+let transport: ApiTransport = fetchTransport
+
+export function setApiTransport(t: ApiTransport): void {
+  transport = t
+}
+
+export async function apiRequest<T = void>(path: string, options: RequestOptions<T> = {}): Promise<T> {
+  const { method = 'GET', body, schema, signal, rawPath, idempotencyKey } = options
+
+  let response: LocalResponse
+  try {
+    response = await transport({ method, path, body, signal, rawPath, idempotencyKey })
+  } catch (cause) {
+    if (cause instanceof ApiError) throw cause
+    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
+    throw new ApiError({ status: 0, code: 'network_error', message: "Can't reach Life OS. Check your connection and try again." })
+  }
+
+  if (response.status === 204) return undefined as T
+
+  const json = response.json ?? null
+  if (response.status < 200 || response.status >= 300) throw toApiError(response.status, json, response.retryAfter)
 
   if (!schema) return json as T
   const parsed = schema.safeParse(json)

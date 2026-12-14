@@ -3,6 +3,10 @@
 How Life OS is built, deployed, watched, backed up, restored, and released. Decisions: ADR-0016 (topology),
 ADR-0024 (production runtime), ADR-0015 (PWA and Capacitor).
 
+> **Retired by ADR-0027 (2026-12-10).** Life OS now runs offline on one device and is published as static files
+> to GitHub Pages; no server is run or deployed. The server runtime below (ADR-0024..0026) is kept for history until
+> a later plan removes it. Current: `pwa.md` and `docs/architecture/14-offline-local-first.md`.
+
 **Status on 2026-12-02.** Hosting is provider-neutral: no provider, region or budget is chosen (OQ-06), nothing
 is deployed, no paid service is used, no DNS is changed, and no app is published. Everything below runs locally
 in the release rehearsal (`scripts/release-rehearsal.sh`) with stand-ins for the managed services. A git

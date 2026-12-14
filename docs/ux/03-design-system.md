@@ -108,7 +108,7 @@ shadcn's generated defaults (32 px) were raised in `button.tsx`, `input.tsx`, `t
 
 ## 2. Theme
 
-Light, dark, and "match device" via `next-themes` (class strategy, `.dark` on `<html>`). Switch from the account menu → Theme. The choice is stored in `localStorage` (`lifeos-theme`) on this device only; it is not personal data. **Gap:** FR-CORE-010 requires the theme to follow the account across devices — this needs the preferences API from Phase 05.
+Light, dark, and "match device" via `next-themes` (class strategy, `.dark` on `<html>`). Switch from the account menu → Theme. The choice is stored in `localStorage` (`lifeos-theme`) on this device only; it is not personal data. With one member per device and no accounts (ADR-0027), the theme no longer needs to follow an account across devices (FR-CORE-010).
 
 Reduced motion: a global `prefers-reduced-motion` rule shortens all transitions and animations.
 
@@ -131,7 +131,7 @@ All interactive primitives are shadcn/ui (`radix-nova` style, Radix base). Do no
 | Tooltip | `ui/tooltip.tsx` | Only for the icon rail (640–1023 px); never the only label |
 | Alert | `ui/alert.tsx` | Neutral and destructive |
 | Badge, Separator, Skeleton | `ui/*.tsx` | |
-| Toaster (sonner) | `ui/sonner.tsx` | Confirmations reuse the action verb ("Signed out") |
+| Toaster (sonner) | `ui/sonner.tsx` | Confirmations reuse the action verb ("PIN changed") |
 | EmptyState, LoadingState, ErrorState, UnavailableNotice | `shared/states.tsx` | See §4 |
 | PageHeader | `shared/page-header.tsx` | Eyebrow (mono), h1, description, actions |
 | SkipLink, OfflineBanner, BrandMark, BrandName | `shared/chrome.tsx` | |
@@ -157,11 +157,11 @@ All interactive primitives are shadcn/ui (`radix-nova` style, Radix base). Do no
 | Layout | File | Contents |
 |---|---|---|
 | Public | `app/layouts/public-layout.tsx` | Skip link, offline banner, brand, single centred column (max 28 rem), footer (support, terms, privacy, disclaimer) |
-| Signed-in | `app/layouts/app-layout.tsx` | Skip link; one `nav "Main"` landmark (bottom bar < 640 px, icon rail 640–1023 px, labelled rail ≥ 1024 px); sticky header with notifications bell (unread count in the accessible name) and account menu; `main#main`; focus moves to the page h1 after each client-side navigation |
+| Unlocked | `app/layouts/app-layout.tsx` | Skip link; one `nav "Main"` landmark (bottom bar < 640 px, icon rail 640–1023 px, labelled rail ≥ 1024 px); sticky header with notifications bell (unread count in the accessible name) and account menu; `main#main`; focus moves to the page h1 after each client-side navigation |
 
 Primary navigation order is fixed (UX 01 §2.1): Today, Self-care, Habits, Journal, Money. Hidden areas (FR-CORE-011, `visible_modules` from `GET /me`) are removed from navigation.
 
-Route guards (`app/guards.tsx`) only decide what to show. The API enforces authentication, verification and ownership (ADR-0004).
+There is no sign-in (ADR-0027): the public layout holds the welcome, PIN setup, unlock and erase screens; a locked app opens on Unlock, a new one on PIN setup. Route guards (`app/guards.tsx`) only decide what to show. The on-device database worker enforces the lock: every route but the lock screens and erase answers `423 locked` until the PIN unlocks it.
 
 ---
 
@@ -171,13 +171,14 @@ Route guards (`app/guards.tsx`) only decide what to show. The API enforces authe
 |---|---|---|
 | Component and page behaviour | Vitest + Testing Library + MSW (responses from `docs/api/openapi.yaml` examples) | `npm test` |
 | Contract agreement | Every OpenAPI example parsed by the frontend Zod schemas | `src/test/contract.test.ts` |
-| Accessibility (structure, names, ARIA) | axe-core in jsdom (contrast disabled there) | Shell, sign-in, state components |
-| Navigation smoke, keyboard, contrast, reflow | Playwright + `@axe-core/playwright` on phone (Pixel 7), tablet (820 × 1180), desktop (1440 × 900), light and dark | `npm run test:e2e` |
-| No horizontal scroll | Playwright: `scrollWidth ≤ innerWidth` on every primary page | `e2e/navigation.spec.ts` |
+| Accessibility (structure, names, ARIA) | axe-core in jsdom (contrast disabled there) | Shell, PIN setup and unlock, state components, module pages |
+| Built app end to end: setup, unlock, offline open, backup, erase, second tab, no outside requests, no console errors or CSP violations | Playwright, Chromium desktop | `npm run test:offline` (`e2e-offline/`) |
+
+The mocked-API Playwright suite that checked keyboard, contrast and reflow with `@axe-core/playwright` on phone, tablet and desktop (`e2e/navigation.spec.ts`) was retired with the offline foundation; those checks have no browser-level replacement yet.
 
 ## 7. Copy rules
 
-- Buttons say what happens: "Sign in", "Send reset link", "Mark all as read".
-- Confirmations reuse the verb: "Signed out", "All notifications marked as read".
+- Buttons say what happens: "Unlock", "Download backup", "Mark all as read".
+- Confirmations reuse the verb: "PIN changed", "All notifications marked as read".
 - Errors say what to fix with an example: "Enter an amount greater than 0, like 12.50."
 - Never diagnostic or clinical wording (FR-EMO-005). Notification text is generic (FR-NOT-006).

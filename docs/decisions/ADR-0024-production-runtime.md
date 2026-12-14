@@ -1,6 +1,6 @@
 # ADR-0024: Production runtime: images, failover cache and queue, readiness, edge, invitations
 
-- **Status:** Accepted (Phase 14, 2026-12-02). Provider, region and budget remain **Proposed** under ADR-0016 (OQ-06).
+- **Status:** **Superseded by ADR-0027 for member data and runtime** (owner, 2026-12-10). Was: Accepted (Phase 14, 2026-12-02). Provider, region and budget remain **Proposed** under ADR-0016 (OQ-06).
 - **Date:** 2026-12-02
 - **Deciders:** Architect (Phase 14); owner chose provider-neutral hosting, a local repository only, a mobile
   scaffold, and Capacitor's default minimum OS versions

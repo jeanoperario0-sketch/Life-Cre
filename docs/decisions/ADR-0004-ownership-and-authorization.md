@@ -1,6 +1,6 @@
 # ADR-0004: Ownership enforcement — fail-closed owner scope, policies, and 404 for other accounts
 
-- **Status:** Accepted, except operator access path which is **Proposed — owner approval required (OQ-08)**
+- **Status:** Accepted, except operator access path which is **Proposed — owner approval required (OQ-08)**. **Amended by ADR-0027** (owner, 2026-12-10): no server authorization; one member per device, the lock is the only gate.
 - **Date:** 2026-12-01
 - **Deciders:** Architect (Phase 02); owner for OQ-08
 - **Related:** ACC-001, ACC-002, NFR-SEC-005, NFR-PRV-004, CTX principle 4

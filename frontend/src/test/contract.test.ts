@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { forgotResponse, legalResponse, loginResponse, meResponse } from '@/modules/auth/api'
+import { meResponse } from '@/modules/auth/api'
 import { todayResponse } from '@/modules/dashboard/api'
 import { notificationsPage, preferenceSchema, quietHoursSchema, unreadCountResponse } from '@/modules/notifications/api'
 import { reportSchema } from '@/modules/reports/api'
@@ -23,9 +23,6 @@ const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.st
 const cases: Array<[string, string, string, z.ZodType]> = [
   ['/api/v1/me', 'get', '200', meResponse],
   ['/api/v1/auth/register', 'post', '201', meResponse],
-  ['/api/v1/auth/login', 'post', '200', loginResponse],
-  ['/api/v1/auth/forgot-password', 'post', '202', forgotResponse],
-  ['/api/v1/legal/current', 'get', '200', legalResponse],
   ['/api/v1/dashboard/today', 'get', '200', todayResponse],
   ['/api/v1/notifications', 'get', '200', notificationsPage],
   ['/api/v1/notifications/unread-count', 'get', '200', unreadCountResponse],
@@ -90,19 +87,11 @@ describe('API contract examples', () => {
   it('documents every endpoint the frontend calls', () => {
     const called = [
       '/sanctum/csrf-cookie',
-      '/api/v1/auth/login',
-      '/api/v1/auth/two-factor-challenge',
-      '/api/v1/auth/logout',
-      '/api/v1/auth/register',
-      '/api/v1/auth/email/verification-notification',
-      '/api/v1/auth/forgot-password',
-      '/api/v1/auth/reset-password',
       '/api/v1/me',
       '/api/v1/dashboard/today',
       '/api/v1/notifications',
       '/api/v1/notifications/unread-count',
       '/api/v1/notifications/read-all',
-      '/api/v1/legal/current',
       '/api/v1/water-entries',
       '/api/v1/water-entries/{id}',
       '/api/v1/water/day',

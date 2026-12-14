@@ -8,6 +8,12 @@ export const defaultHandlers = [
     document.cookie = 'XSRF-TOKEN=test-xsrf; path=/'
     return new HttpResponse(null, { status: 204 })
   }),
+  // The on-device lock (worker route, not in the HTTP contract): unlocked unless a test says otherwise.
+  http.get('*/api/v1/local/lock', () => HttpResponse.json({ data: { state: 'unlocked', auto_lock_minutes: 5 } })),
+  // Backup status (worker route): a recent backup, so no reminder shows unless a test says otherwise.
+  http.get('*/api/v1/local/backup/status', () =>
+    HttpResponse.json({ data: { last_backup_at: '2026-12-01T08:00:00.000Z', reminder_due: false } }),
+  ),
   http.get('*/api/v1/me', () => HttpResponse.json(contractExample('/api/v1/me', 'get', '200'))),
   http.get('*/api/v1/dashboard/today', () => HttpResponse.json(contractExample('/api/v1/dashboard/today', 'get', '200'))),
   http.get('*/api/v1/notifications/unread-count', () =>
@@ -15,8 +21,6 @@ export const defaultHandlers = [
   ),
   http.get('*/api/v1/notifications', () => HttpResponse.json(contractExample('/api/v1/notifications', 'get', '200'))),
   http.post('*/api/v1/notifications/read-all', () => new HttpResponse(null, { status: 204 })),
-  http.post('*/api/v1/auth/logout', () => new HttpResponse(null, { status: 204 })),
-  http.get('*/api/v1/legal/current', () => HttpResponse.json(contractExample('/api/v1/legal/current', 'get', '200'))),
   // Phase 07 R1 self-care
   http.get('*/api/v1/water/day', () => HttpResponse.json(contractExample('/api/v1/water/day', 'get', '200'))),
   http.get('*/api/v1/water-entries', () => HttpResponse.json(contractExample('/api/v1/water-entries', 'get', '200'))),
@@ -76,6 +80,7 @@ export const defaultHandlers = [
 
 export const server = setupServer(...defaultHandlers)
 
-export const signedOut = http.get('*/api/v1/me', () =>
-  HttpResponse.json(contractExample('/api/v1/me', 'get', '401'), { status: 401 }),
+/** The device is locked: the guard sends every app page to the unlock screen. */
+export const locked = http.get('*/api/v1/local/lock', () =>
+  HttpResponse.json({ data: { state: 'locked', retry_after_seconds: 0, auto_lock_minutes: 5 } }),
 )

@@ -26,7 +26,7 @@ looser. Workflows from forks get no secrets and no write token (GitHub default f
 | Job | Checks |
 |---|---|
 | Backend | Pint (style), Pest (feature, authorization, contract and privacy tests on PostgreSQL), `composer audit` |
-| Frontend | `tsc`, oxlint, Vitest, production build, `npm audit --omit=dev`, Playwright against the mocked API (phone, tablet, desktop) |
+| Frontend | `tsc`, oxlint, Vitest, production build, `npm audit --omit=dev`, Playwright on the built app under `/life-os-app/` (`npm run test:offline`: offline, real on-device storage, Chromium) |
 | Production images | Builds the `api` and `web` images (not pushed) |
 | Android | `cap sync android` and `gradlew assembleDebug`; uploads the debug APK as a download (ADR-0025; points at `vars.LIFEOS_APP_URL` when set) |
 | Secret scan | gitleaks over the full history |
@@ -43,7 +43,7 @@ tag v1.2.3   ─▶ images (GHCR, 1.2.3)    ─▶ staging deploy ─▶ smoke t
 Each deploy job uses a GitHub environment (`staging`, `production`) with its own secrets
 ([secrets.md](secrets.md)). The deploy step copies `compose.yml` and `deploy-host.sh` to the host over SSH with a
 pinned host key and runs `deploy-host.sh <tag>`, which migrates, starts the containers and waits for readiness.
-The smoke action (`.github/actions/smoke`) runs `frontend/e2e-smoke`, which is read-only.
+The smoke action (`.github/actions/smoke`) ran `frontend/e2e-smoke`, which was read-only. That suite and its config were retired with the offline foundation; the release workflow that calls the action is retired by a later plan and fails at the smoke step until then.
 
 ## Full setup (needs GitHub Pro, Team or a public repository)
 

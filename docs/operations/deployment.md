@@ -79,8 +79,7 @@ runs. Secrets are generated into git-ignored files under `infrastructure/deploym
 ```bash
 scripts/release-rehearsal.sh up              # build images, start, migrate, check health
 scripts/release-rehearsal.sh smoke-account   # synthetic account via invite, registration, emailed link
-cd frontend && SMOKE_BASE_URL=https://lifeos.localhost:8443 SMOKE_INSECURE_TLS=1 \
-  SMOKE_EMAIL=smoke@lifeos.localhost SMOKE_PASSWORD=... npm run test:smoke
+# The server smoke suite (frontend/e2e-smoke, npm run test:smoke) was retired with the offline foundation.
 scripts/release-rehearsal.sh down            # stop, keep data;  destroy: stop and delete volumes
 ```
 

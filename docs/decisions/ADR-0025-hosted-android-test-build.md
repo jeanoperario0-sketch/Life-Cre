@@ -1,7 +1,6 @@
 # ADR-0025: Android test build that loads the hosted web app
 
-- **Status:** Accepted for sideloaded test builds (owner asked for a downloadable phone app, 2026-12-02). Not a
-  store release; ADR-0015 items 4–5 (native token sign-in, app lock) still govern R3.
+- **Status:** **Superseded by ADR-0027 for member data and runtime** (owner, 2026-12-10). Was: Accepted for sideloaded test builds (owner asked for a downloadable phone app, 2026-12-02). Not a store release; ADR-0015 items 4–5 (native token sign-in, app lock) still govern R3.
 - **Date:** 2026-12-02
 - **Deciders:** Owner (wants an APK); Architect
 - **Related:** ADR-0003, ADR-0015, ADR-0024, PL-06, OQ-06, OQ-28, `docs/operations/mobile.md`

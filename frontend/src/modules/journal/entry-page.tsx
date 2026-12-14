@@ -98,7 +98,7 @@ function draftBody(type: EntryType, c: Content): string {
   return c.body
 }
 
-type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'draft'; at: string } | { kind: 'saved'; at: string } | { kind: 'offline' } | { kind: 'failed' }
+type Status = { kind: 'idle' } | { kind: 'saving' } | { kind: 'draft'; at: string } | { kind: 'saved'; at: string } | { kind: 'failed' }
 
 function Editor({ me, entry, draft, type, draftKey }: { me: Me; entry: Entry | null; draft: Draft | null; type: EntryType; draftKey: string }) {
   const navigate = useNavigate()
@@ -126,11 +126,10 @@ function Editor({ me, entry, draft, type, draftKey }: { me: Me; entry: Entry | n
     setDirty(true)
   }
 
-  // Autosave P-11 after the last change, online only (FR-JRN-006). Never blocks leaving the page.
+  // Autosave P-11 after the last change (FR-JRN-006); drafts stay on this device, so no connection is needed. Never blocks leaving the page.
   useEffect(() => {
     if (!dirty) return
     const timer = setTimeout(() => {
-      if (!navigator.onLine) return setStatus({ kind: 'offline' })
       setStatus({ kind: 'saving' })
       saveDraft.mutate(
         { entry_type: type, entry_date: content.date, title: type === 'free' ? content.title || null : null, body: draftBody(type, content) },
@@ -172,11 +171,9 @@ function Editor({ me, entry, draft, type, draftKey }: { me: Me; entry: Entry | n
         ? `Draft saved · ${formatTime(status.at, me.time_zone, me.locale)}`
         : status.kind === 'saved'
           ? `Saved · ${formatTime(status.at, me.time_zone, me.locale)}`
-          : status.kind === 'offline'
-            ? "Not saved — you're offline"
-            : status.kind === 'failed'
-              ? "Draft not saved. Your text is still here; save the entry when you're ready."
-              : ''
+          : status.kind === 'failed'
+            ? "Draft not saved. Your text is still here; save the entry when you're ready."
+            : ''
 
   return (
     <form
